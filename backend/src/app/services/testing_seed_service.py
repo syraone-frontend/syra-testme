@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..core.i18n import translate as _t
 from ..core.config import get_settings
+from ..core.environment import e2e_seed_allowed
 from ..core.security import hash_password
 from ..db.base import Base
 from ..models import Course, CourseStatus, Exam, ExamStatus, ExamType, Node, Question, QuestionPool, RoleEnum, User
@@ -25,7 +26,7 @@ def _clear_seed_tables(db: Session) -> None:
 
 
 def reset_seed(db: Session):
-    if not settings.E2E_SEED_ENABLED:
+    if not e2e_seed_allowed(settings, database_url=db.get_bind().url):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_t("seed_endpoint_disabled"))
 
     # Avoid TRUNCATE here. E2E uses the live app process, and TRUNCATE takes

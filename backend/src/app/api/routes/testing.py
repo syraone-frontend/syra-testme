@@ -4,13 +4,26 @@ from uuid import uuid4
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 
 from ...core.config import get_settings
+from ...core.environment import e2e_seed_allowed
+from ...core.i18n import translate as _t
 from ...models import Attempt, ProctoringEvent, RoleEnum, SeverityEnum
 from ...schemas import Message
 from ...services.testing_seed_service import reset_seed as reset_seed_service
 from ..deps import get_current_user, get_db_dep, parse_uuid_param
 
-router = APIRouter()
 settings = get_settings()
+
+
+def require_local_testing_stack(db=Depends(get_db_dep)) -> None:
+    """Refuse unless E2E seeding is switched on AND this process is on a local stack.
+
+    The session's own bind URL is checked, not just settings.DATABASE_URL, so what is actually connected counts.
+    """
+    if not e2e_seed_allowed(settings, database_url=db.get_bind().url):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_t("seed_endpoint_disabled"))
+
+
+router = APIRouter(dependencies=[Depends(require_local_testing_stack)])
 
 
 @router.post("/testing/reset-seed")
@@ -27,9 +40,6 @@ def seed_attempt_video(
     db=Depends(get_db_dep),
     current=Depends(get_current_user),
 ):
-    if not settings.E2E_SEED_ENABLED:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="E2E seed endpoints are disabled")
-
     attempt_pk = parse_uuid_param(attempt_id, detail="Attempt not found")
     attempt = db.get(Attempt, attempt_pk)
     if not attempt:
