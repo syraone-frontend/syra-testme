@@ -5,6 +5,7 @@ import time
 from sqlalchemy import select
 
 import src.app.modules.proctoring.routes_public as proctoring_routes
+from src.app.core.config import get_settings
 from src.app.core.security import create_access_token
 from src.app.models import Attempt, AttemptAnswer, GradingScale, Question, RoleEnum, Schedule, User
 
@@ -568,3 +569,78 @@ def test_admin_attempt_list_only_shows_owned_exam_attempts(client, admin_headers
     attempt_ids = {item["id"] for item in response.json()["items"]}
     assert own_attempt_id in attempt_ids
     assert other_attempt_id not in attempt_ids
+
+
+def _two_admins_with_one_attempt_each(client, admin_headers, learner_headers, learner_user, make_user, db):
+    own_exam, own_question = _create_open_exam(
+        client, admin_headers, learner_id=learner_user.id, db=db, title="Purge - Own"
+    )
+    own_attempt_id, _, own_submit = _start_attempt(client, learner_headers, own_exam["id"], own_question["id"], "B")
+    assert own_submit.status_code == 200
+
+    other_admin = make_user(
+        email="purge-other-admin@example.com",
+        name="Other Admin",
+        user_id="ADM778",
+        role=RoleEnum.ADMIN,
+    )
+    other_admin_headers = {
+        "Authorization": f"Bearer {create_access_token(str(other_admin.id), other_admin.user_id, other_admin.role.value, name=other_admin.name, email=other_admin.email)}",
+    }
+    other_exam, other_question = _create_open_exam(
+        client, other_admin_headers, learner_id=learner_user.id, db=db, title="Purge - Other"
+    )
+    other_attempt_id, _, other_submit = _start_attempt(
+        client, learner_headers, other_exam["id"], other_question["id"], "B"
+    )
+    assert other_submit.status_code == 200
+    return own_attempt_id, other_attempt_id
+
+
+def test_purge_only_deletes_own_exam_attempts(
+    client, admin_headers, learner_headers, learner_user, make_user, db, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "E2E_SEED_ENABLED", True)
+    monkeypatch.setattr(get_settings(), "APP_ENV", "")
+    own_attempt_id, other_attempt_id = _two_admins_with_one_attempt_each(
+        client, admin_headers, learner_headers, learner_user, make_user, db
+    )
+
+    response = client.delete("/api/attempts/purge", headers=admin_headers)
+
+    assert response.status_code == 200
+    assert response.json() == {"detail": "Deleted 1 attempt(s)"}
+    db.expunge_all()
+    assert db.get(Attempt, own_attempt_id) is None
+    assert db.get(Attempt, other_attempt_id) is not None
+
+
+def test_purge_forbidden_when_e2e_disabled(
+    client, admin_headers, learner_headers, learner_user, make_user, db, monkeypatch
+):
+    own_attempt_id, _ = _two_admins_with_one_attempt_each(
+        client, admin_headers, learner_headers, learner_user, make_user, db
+    )
+    monkeypatch.setattr(get_settings(), "E2E_SEED_ENABLED", False)
+
+    response = client.delete("/api/attempts/purge", headers=admin_headers)
+
+    assert response.status_code == 403
+    db.expunge_all()
+    assert db.get(Attempt, own_attempt_id) is not None
+
+
+def test_purge_forbidden_on_production_like_stack(
+    client, admin_headers, learner_headers, learner_user, make_user, db, monkeypatch
+):
+    own_attempt_id, _ = _two_admins_with_one_attempt_each(
+        client, admin_headers, learner_headers, learner_user, make_user, db
+    )
+    monkeypatch.setattr(get_settings(), "E2E_SEED_ENABLED", True)
+    monkeypatch.setattr(get_settings(), "APP_ENV", "production")
+
+    response = client.delete("/api/attempts/purge", headers=admin_headers)
+
+    assert response.status_code == 403
+    db.expunge_all()
+    assert db.get(Attempt, own_attempt_id) is not None
