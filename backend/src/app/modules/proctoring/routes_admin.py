@@ -35,6 +35,7 @@ from ...models import (
     User,
 )
 from ...schemas import PaginatedResponse, ProctoringEventRead
+from ...services.attempt_lifecycle import NON_VIOLATION_EVENT_TYPES
 from ...services.audit import write_audit_log
 from ...utils.pagination import MAX_PAGE_SIZE, normalize_pagination
 from ...core.i18n import translate as _t
@@ -101,6 +102,7 @@ def list_proctoring_sessions(
             func.count(case((ProctoringEvent.severity == SeverityEnum.MEDIUM, 1))).label("medium_count"),
             func.count(case((ProctoringEvent.severity == SeverityEnum.LOW, 1))).label("low_count"),
         )
+        .filter(ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES))
         .group_by(ProctoringEvent.attempt_id)
         .subquery()
     )
@@ -354,7 +356,10 @@ def get_exam_proctoring_stats(
             ProctoringEvent.severity,
             func.count(ProctoringEvent.id),
         )
-        .filter(ProctoringEvent.attempt_id.in_(attempt_ids))
+        .filter(
+            ProctoringEvent.attempt_id.in_(attempt_ids),
+            ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES),
+        )
         .group_by(ProctoringEvent.event_type, ProctoringEvent.severity)
         .all()
     )
@@ -374,7 +379,10 @@ def get_exam_proctoring_stats(
             func.count(case((ProctoringEvent.severity == SeverityEnum.MEDIUM, 1))).label("medium"),
             func.count(case((ProctoringEvent.severity == SeverityEnum.LOW, 1))).label("low"),
         )
-        .filter(ProctoringEvent.attempt_id.in_(attempt_ids))
+        .filter(
+            ProctoringEvent.attempt_id.in_(attempt_ids),
+            ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES),
+        )
         .group_by(ProctoringEvent.attempt_id)
         .all()
     )

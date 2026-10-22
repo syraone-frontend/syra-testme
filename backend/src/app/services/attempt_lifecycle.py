@@ -28,6 +28,9 @@ logger = logging.getLogger("syra")
 SUBMIT_GRACE = timedelta(seconds=30)                 # same 30 s the answer/submit checks always used
 UNTIMED_MAX_DURATION = timedelta(hours=24)           # attempts on untimed tests close 24 h after start
 TIMEOUT_EVENT_TYPE = "AUTO_SUBMITTED_TIMEOUT"        # unchanged event_type (legacy rows keep matching)
+# Informational notes: listed in the raw event log but never counted as violations, alerts, risk or flags.
+# Callers filter by event_type (not severity) so legacy MEDIUM rows are excluded too.
+NON_VIOLATION_EVENT_TYPES = frozenset({TIMEOUT_EVENT_TYPE})
 AUDIT_ACTION_UNVERIFIED_TIMEOUT_REMOVED = "ATTEMPT_REMOVED_UNVERIFIED_TIMEOUT"
 # backend/storage/identity: the directory precheck (EVIDENCE_DIR) and verify-identity write identity images to.
 IDENTITY_STORAGE_DIR = Path(__file__).resolve().parents[3] / "storage" / "identity"
@@ -267,7 +270,7 @@ def _finalize_overdue_attempt(db, attempt, *, now, deadline, source) -> bool:
     db.add(ProctoringEvent(
         attempt_id=attempt.id,
         event_type=TIMEOUT_EVENT_TYPE,
-        severity=SeverityEnum.MEDIUM,
+        severity=SeverityEnum.LOW,
         detail=(
             f"Attempt auto-submitted after timeout ({limit} min limit)"
             if limit

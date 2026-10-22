@@ -22,6 +22,7 @@ from ...api.deps import ensure_exam_owner, ensure_permission, get_current_user, 
 from ...core.security import verify_token
 from ...core.config import get_settings
 from ...models import Attempt, AttemptStatus, Exam, Notification, ProctoringEvent, RoleEnum, SeverityEnum, SystemSettings, User
+from ...services.attempt_lifecycle import NON_VIOLATION_EVENT_TYPES
 from ...services.normalized_relations import exam_proctoring
 from ...schemas import (
     AttemptProctoringSummaryRead,
@@ -512,6 +513,7 @@ _PROCTORING_SUMMARY_EXCLUDED_EVENT_TYPES = {
     "CERTIFICATE_REVIEW_REJECTED",
     "FACE_REAPPEARED",
     "FACE_MATCH_RECOVERED",
+    *NON_VIOLATION_EVENT_TYPES,
 }
 
 
@@ -1128,6 +1130,7 @@ AUTO_SUBMIT_EXCLUDED_EVENT_TYPES = {
     "ATTEMPT_PAUSED", "ATTEMPT_RESUMED",
     "SCREEN_SHARE_LOST",  # browser fullscreen ↔ screen-share conflict, not cheating
     "TAB_SWITCH",         # browser fires spurious blur events during screen share
+    *NON_VIOLATION_EVENT_TYPES,
 }
 
 

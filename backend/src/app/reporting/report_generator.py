@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Attempt, ProctoringEvent
 from ..modules.tests.proctoring_requirements import get_proctoring_requirements
+from ..services.attempt_lifecycle import NON_VIOLATION_EVENT_TYPES
 from ..services.crypto_utils import decrypt_bytes
 from ..services.pdf_fonts import shape_for_paragraph
 
@@ -421,7 +422,12 @@ def _build_recording_rows(events: list[ProctoringEvent], expected_sources: list[
 
 def build_attempt_report_data(db: Session, attempt: Attempt) -> dict[str, Any]:
     events = _load_attempt_events(db, attempt)
-    incident_events = [event for event in events if str(event.event_type or "").strip().upper() not in _VIDEO_EVENT_TYPES]
+    incident_events = [
+        event for event in events
+        if str(event.event_type or "").strip().upper() not in _VIDEO_EVENT_TYPES
+        and event.event_type not in NON_VIOLATION_EVENT_TYPES
+    ]
+    closed_by_timeout = any(event.event_type in NON_VIOLATION_EVENT_TYPES for event in events)
     started_at = attempt.started_at
     finished_at = attempt.submitted_at or datetime.now(timezone.utc)
 
@@ -549,6 +555,8 @@ def build_attempt_report_data(db: Session, attempt: Attempt) -> dict[str, Any]:
         f"The busiest incident window was {peak_window}." if peak_window else "No concentrated incident window was detected during this attempt.",
         risk_guidance,
     ]
+    if closed_by_timeout:
+        summary_points.insert(1, "The attempt was closed automatically when its time limit ran out.")
 
     overview_items = [
         {"label": "Attempt ID", "value": str(attempt.id)[:8], "tone": "info", "note": str(attempt.id)},

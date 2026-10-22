@@ -863,3 +863,193 @@ def test_verify_identity_on_removed_attempt_returns_409_not_500(
     assert response.status_code == 409, response.text
     assert response.json() == {"detail": NO_LONGER_ACTIVE}
     assert _load(session_factory, attempt_id) is None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# F. The timeout note is not a violation
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _closed_attempts(timed_attempt, client, learner_headers, session_factory):
+    """Two timeout-closed attempts on one exam: the first carries a new (LOW) note, the second a legacy MEDIUM one."""
+    exam_id, _question_ids, first_id = timed_attempt(max_attempts=2)
+    _backdate(session_factory, first_id, 120)
+    assert _sweep(session_factory) == {"finalized": 1}
+    second_id = _resolve(client, learner_headers, exam_id)
+    assert second_id != first_id
+    _backdate(session_factory, second_id, 120)
+    assert _sweep(session_factory) == {"finalized": 1}
+    session = session_factory()
+    try:     # rows written before this fix are MEDIUM
+        for note in session.scalars(
+            select(ProctoringEvent).where(
+                ProctoringEvent.attempt_id == second_id,
+                ProctoringEvent.event_type == lifecycle.TIMEOUT_EVENT_TYPE,
+            )
+        ).all():
+            note.severity = SeverityEnum.MEDIUM
+        session.commit()
+    finally:
+        session.close()
+    return exam_id, first_id, second_id
+
+
+def _add_event(session_factory, attempt_id, event_type="FOCUS_LOSS", severity=SeverityEnum.MEDIUM):
+    session = session_factory()
+    try:
+        session.add(ProctoringEvent(
+            attempt_id=attempt_id, event_type=event_type, severity=severity, detail="x",
+            occurred_at=datetime.now(timezone.utc),
+        ))
+        session.commit()
+    finally:
+        session.close()
+
+
+def _csv_rows(response):
+    import csv
+    import io
+
+    assert response.status_code == 200, response.text
+    return list(csv.DictReader(io.StringIO(response.text)))
+
+
+def test_timeout_note_not_counted_in_summary_lists_dashboard_or_reports(
+    timed_attempt, client, admin_headers, learner_headers, session_factory
+):
+    exam_id, first_id, second_id = _closed_attempts(timed_attempt, client, learner_headers, session_factory)
+
+    assert [n.severity for n in _timeout_notes(session_factory, first_id)] == [SeverityEnum.LOW]
+    assert [n.severity for n in _timeout_notes(session_factory, second_id)] == [SeverityEnum.MEDIUM]
+
+    for attempt_id in (first_id, second_id):
+        summary = client.get(f"/api/proctoring/{attempt_id}/summary", headers=admin_headers)
+        assert summary.status_code == 200, summary.text
+        body = summary.json()
+        assert body["total_events"] == 0
+        assert body["serious_alerts"] == 0
+        assert body["risk_score"] == 0
+        assert body["severity_counts"] == {"HIGH": 0, "MEDIUM": 0, "LOW": 0}
+        assert body["recent_events"] == []
+
+        admin_summary = client.get(f"/api/proctoring/admin/sessions/{attempt_id}/summary", headers=admin_headers)
+        assert admin_summary.status_code == 200, admin_summary.text
+        assert admin_summary.json()["total_events"] == 0
+        assert admin_summary.json()["risk_score"] == 0
+        assert admin_summary.json()["timeline"] == []
+
+        # the raw log still lists the note
+        events = client.get(f"/api/proctoring/{attempt_id}/events", headers=admin_headers)
+        assert events.status_code == 200, events.text
+        assert [e["event_type"] for e in events.json()] == [lifecycle.TIMEOUT_EVENT_TYPE]
+
+    listed = client.get("/api/attempts/", headers=admin_headers, params={"exam_id": exam_id})
+    assert listed.status_code == 200, listed.text
+    items = {item["id"]: item for item in listed.json()["items"]}
+    assert set(items) == {first_id, second_id}
+    for item in items.values():
+        assert item["high_violations"] == 0
+        assert item["med_violations"] == 0
+    detail = client.get(f"/api/attempts/{second_id}", headers=admin_headers)
+    assert detail.json()["med_violations"] == 0
+
+    dashboard = client.get("/api/dashboard/", headers=admin_headers)
+    assert dashboard.status_code == 200, dashboard.text
+    data = dashboard.json()
+    assert data["high_risk_attempts"] == 0
+    assert data["medium_risk_attempts"] == 0
+    assert data["recent_flagged_attempts"] == []
+    assert [t["flagged_attempts"] for t in data["top_tests"]] == [0]
+
+    sessions = client.get("/api/proctoring/admin/sessions", headers=admin_headers, params={"exam_id": exam_id})
+    assert sessions.status_code == 200, sessions.text
+    assert sessions.json()["items"] == []
+    stats = client.get(f"/api/proctoring/admin/stats/{exam_id}", headers=admin_headers)
+    assert stats.status_code == 200, stats.text
+    assert stats.json()["proctored_attempts"] == 0
+    assert stats.json()["event_type_totals"] == {}
+    assert stats.json()["severity_totals"] == {"HIGH": 0, "MEDIUM": 0, "LOW": 0}
+
+    alerts = {
+        row["Attempt"]: row
+        for row in _csv_rows(client.post("/api/reports/predefined/proctoring-alerts", headers=admin_headers))
+    }
+    assert alerts[first_id]["Medium Alerts"] == "0" and alerts[second_id]["Medium Alerts"] == "0"
+    assert alerts[first_id]["High Alerts"] == "0"
+
+    report = {row["Attempt"]: row for row in _csv_rows(client.get(f"/api/reports/test/{exam_id}", headers=admin_headers))}
+    for attempt_id in (first_id, second_id):
+        assert report[attempt_id]["Medium Alerts"] == "0"
+        assert report[attempt_id]["Low Alerts"] == "0"
+        assert report[attempt_id]["Total Events"] == "0"
+        assert lifecycle.TIMEOUT_EVENT_TYPE in report[attempt_id]["Timeline"]     # the timeline keeps listing the note
+
+
+def test_real_violation_still_counted(timed_attempt, client, admin_headers, learner_headers, session_factory):
+    exam_id, first_id, second_id = _closed_attempts(timed_attempt, client, learner_headers, session_factory)
+    _add_event(session_factory, first_id)
+
+    summary = client.get(f"/api/proctoring/{first_id}/summary", headers=admin_headers).json()
+    assert summary["total_events"] == 1
+    assert summary["serious_alerts"] == 1
+    assert summary["risk_score"] == 2
+    assert [e["event_type"] for e in summary["recent_events"]] == ["FOCUS_LOSS"]
+
+    listed = client.get("/api/attempts/", headers=admin_headers, params={"exam_id": exam_id}).json()["items"]
+    med = {item["id"]: item["med_violations"] for item in listed}
+    assert med == {first_id: 1, second_id: 0}
+
+    data = client.get("/api/dashboard/", headers=admin_headers).json()
+    assert data["medium_risk_attempts"] == 1
+    assert [a["id"] for a in data["recent_flagged_attempts"]] == [first_id]
+    assert [t["flagged_attempts"] for t in data["top_tests"]] == [1]
+
+    sessions = client.get("/api/proctoring/admin/sessions", headers=admin_headers, params={"exam_id": exam_id}).json()
+    assert [s["attempt_id"] for s in sessions["items"]] == [first_id]
+    stats = client.get(f"/api/proctoring/admin/stats/{exam_id}", headers=admin_headers).json()
+    assert stats["proctored_attempts"] == 1
+    assert stats["event_type_totals"] == {"FOCUS_LOSS": 1}
+
+    alerts = {
+        row["Attempt"]: row
+        for row in _csv_rows(client.post("/api/reports/predefined/proctoring-alerts", headers=admin_headers))
+    }
+    assert alerts[first_id]["Medium Alerts"] == "1" and alerts[second_id]["Medium Alerts"] == "0"
+    report = {row["Attempt"]: row for row in _csv_rows(client.get(f"/api/reports/test/{exam_id}", headers=admin_headers))}
+    assert report[first_id]["Medium Alerts"] == "1" and report[first_id]["Total Events"] == "1"
+
+
+def test_positive_proctoring_certificate_not_blocked_by_timeout_note(
+    timed_attempt, client, learner_headers, db, session_factory
+):
+    _exam_id, first_id, second_id = _closed_attempts(timed_attempt, client, learner_headers, session_factory)
+    attempt = db.get(Attempt, second_id)
+    ids = [db.get(Attempt, first_id).id, attempt.id]
+
+    assert attempts_routes._attempt_ids_with_negative_proctoring_signal(db, ids) == set()
+    assert attempts_routes._has_negative_proctoring_signal(attempt, db) is False
+
+    _add_event(session_factory, second_id)
+    db.expire_all()
+    assert attempts_routes._attempt_ids_with_negative_proctoring_signal(db, ids) == {ids[1]}
+    assert attempts_routes._has_negative_proctoring_signal(db.get(Attempt, second_id), db) is True
+
+
+def test_attempt_report_ignores_timeout_note(timed_attempt, client, learner_headers, db, session_factory):
+    from src.app.reporting.report_generator import build_attempt_report_data
+
+    _exam_id, first_id, second_id = _closed_attempts(timed_attempt, client, learner_headers, session_factory)
+    for attempt_id in (first_id, second_id):
+        data = build_attempt_report_data(db, db.get(Attempt, attempt_id))
+        metrics = {m["label"]: m["value"] for m in data["metrics"]}
+        assert data["integrity_score"] == 100
+        assert metrics["High severity"] == "0"
+        assert metrics["Medium severity"] == "0"
+        assert metrics["Total incidents"] == "0"
+        assert data["timeline_rows"] == [] and data["breakdown_rows"] == []
+        assert any("closed automatically" in point for point in data["summary_points"])
+
+    _add_event(session_factory, first_id)
+    db.expire_all()
+    data = build_attempt_report_data(db, db.get(Attempt, first_id))
+    assert {m["label"]: m["value"] for m in data["metrics"]}["Medium severity"] == "1"
+    assert data["integrity_score"] < 100

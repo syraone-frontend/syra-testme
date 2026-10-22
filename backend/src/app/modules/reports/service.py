@@ -23,6 +23,7 @@ from ...core.config import get_settings
 from ...core.security import create_report_access_token
 from ...models import Attempt, AttemptStatus, Exam, ExamStatus, ProctoringEvent, ReportSchedule, RoleEnum, SeverityEnum, SystemSettings, User
 from ...schemas import CustomReportExportRequest, CustomReportPreview
+from ...services.attempt_lifecycle import NON_VIOLATION_EVENT_TYPES
 from ...services.audit import write_audit_log
 from ...services.email import send_email
 from ...services.integrations import send_report_integration_event
@@ -145,7 +146,13 @@ class ReportService:
                 )
                 .select_from(Attempt)
                 .outerjoin(User, User.id == Attempt.user_id)
-                .outerjoin(ProctoringEvent, ProctoringEvent.attempt_id == Attempt.id)
+                .outerjoin(
+                    ProctoringEvent,
+                    and_(
+                        ProctoringEvent.attempt_id == Attempt.id,
+                        ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES),
+                    ),
+                )
             )
             if actor_id:
                 proctoring_query = proctoring_query.join(Exam, Exam.id == Attempt.exam_id).where(Exam.created_by_id == actor_id)
@@ -297,9 +304,10 @@ class ReportService:
                     .where(ProctoringEvent.attempt_id == attempt.id)
                     .order_by(ProctoringEvent.occurred_at)
                 ).all()
-                high = sum(1 for event in events if event.severity == SeverityEnum.HIGH)
-                med = sum(1 for event in events if event.severity == SeverityEnum.MEDIUM)
-                low = sum(1 for event in events if event.severity == SeverityEnum.LOW)
+                violations = [event for event in events if event.event_type not in NON_VIOLATION_EVENT_TYPES]
+                high = sum(1 for event in violations if event.severity == SeverityEnum.HIGH)
+                med = sum(1 for event in violations if event.severity == SeverityEnum.MEDIUM)
+                low = sum(1 for event in violations if event.severity == SeverityEnum.LOW)
 
                 story.append(Paragraph(f"Attempt {str(attempt.id)}", styles["Heading3"]))
                 info_rows = [
@@ -314,7 +322,7 @@ class ReportService:
                     ["ID verified", "Yes" if attempt.id_verified else "No"],
                     ["Lighting score", round(attempt.lighting_score, 3) if attempt.lighting_score is not None else "N/A"],
                     ["Alerts (H/M/L)", f"{high}/{med}/{low}"],
-                    ["Total events", len(events)],
+                    ["Total events", len(violations)],
                 ]
                 info_rows, info_arabic_cells = shape_table_data(info_rows)
                 info_table = Table(info_rows, hAlign="LEFT", colWidths=[120, 360])
@@ -630,9 +638,10 @@ class ReportService:
         rows = []
         for attempt in attempts:
             events = getattr(attempt, "_report_events", []) or []
-            high = sum(1 for event in events if event.severity == SeverityEnum.HIGH)
-            med = sum(1 for event in events if event.severity == SeverityEnum.MEDIUM)
-            low = sum(1 for event in events if event.severity == SeverityEnum.LOW)
+            violations = [event for event in events if event.event_type not in NON_VIOLATION_EVENT_TYPES]
+            high = sum(1 for event in violations if event.severity == SeverityEnum.HIGH)
+            med = sum(1 for event in violations if event.severity == SeverityEnum.MEDIUM)
+            low = sum(1 for event in violations if event.severity == SeverityEnum.LOW)
             timeline = " | ".join(
                 f"{(event.occurred_at or datetime.now(timezone.utc)).strftime('%H:%M:%S')} {event.event_type} ({event.severity.value}) - {event.detail or ''}"
                 for event in events
@@ -654,7 +663,7 @@ class ReportService:
                     "High Alerts": high,
                     "Medium Alerts": med,
                     "Low Alerts": low,
-                    "Total Events": len(events),
+                    "Total Events": len(violations),
                     "Timeline": timeline,
                 }
             )
@@ -793,7 +802,7 @@ class ReportService:
     def _render_risk_alerts_report(self, attempts: list[Attempt]) -> str:
         rows = []
         for attempt in attempts:
-            events = attempt.events or []
+            events = [event for event in (attempt.events or []) if event.event_type not in NON_VIOLATION_EVENT_TYPES]
             high = len([event for event in events if str(event.severity) == "SeverityEnum.HIGH" or getattr(event.severity, "value", "") == "HIGH"])
             medium = len([event for event in events if str(event.severity) == "SeverityEnum.MEDIUM" or getattr(event.severity, "value", "") == "MEDIUM"])
             rows.append(

@@ -62,6 +62,7 @@ from ...detection.haar_cascade import load_frontal_face_cascade
 from ...services.attempt_lifecycle import (
     CloseOutcome,
     CloseResult,
+    NON_VIOLATION_EVENT_TYPES,
     attempt_is_overdue,
     close_attempt_if_overdue,
     close_overdue_attempts_for,
@@ -175,7 +176,10 @@ def _violation_counts_by_attempt(db: Session, attempt_ids: list) -> dict[str, di
             func.sum(case((ProctoringEvent.severity == SeverityEnum.HIGH, 1), else_=0)).label("high_violations"),
             func.sum(case((ProctoringEvent.severity == SeverityEnum.MEDIUM, 1), else_=0)).label("med_violations"),
         )
-        .where(ProctoringEvent.attempt_id.in_(attempt_ids))
+        .where(
+            ProctoringEvent.attempt_id.in_(attempt_ids),
+            ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES),
+        )
         .group_by(ProctoringEvent.attempt_id)
     ).all()
 
@@ -229,7 +233,9 @@ def _has_negative_proctoring_signal(attempt: Attempt, db: Session) -> bool:
         .select_from(ProctoringEvent)
         .where(
             ProctoringEvent.attempt_id == attempt.id,
-            ProctoringEvent.event_type.notin_([CERTIFICATE_REVIEW_APPROVED, CERTIFICATE_REVIEW_REJECTED]),
+            ProctoringEvent.event_type.not_in(
+                [CERTIFICATE_REVIEW_APPROVED, CERTIFICATE_REVIEW_REJECTED, *NON_VIOLATION_EVENT_TYPES]
+            ),
             ProctoringEvent.severity.in_([SeverityEnum.HIGH, SeverityEnum.MEDIUM]),
         )
     )
@@ -243,7 +249,9 @@ def _attempt_ids_with_negative_proctoring_signal(db: Session, attempt_ids: list)
         select(ProctoringEvent.attempt_id)
         .where(
             ProctoringEvent.attempt_id.in_(attempt_ids),
-            ProctoringEvent.event_type.notin_([CERTIFICATE_REVIEW_APPROVED, CERTIFICATE_REVIEW_REJECTED]),
+            ProctoringEvent.event_type.not_in(
+                [CERTIFICATE_REVIEW_APPROVED, CERTIFICATE_REVIEW_REJECTED, *NON_VIOLATION_EVENT_TYPES]
+            ),
             ProctoringEvent.severity.in_([SeverityEnum.HIGH, SeverityEnum.MEDIUM]),
         )
         .distinct()

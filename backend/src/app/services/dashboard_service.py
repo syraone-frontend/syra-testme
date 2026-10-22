@@ -25,6 +25,7 @@ from ..schemas import (
     DashboardTopTestRead,
     ScheduleRead,
 )
+from .attempt_lifecycle import NON_VIOLATION_EVENT_TYPES
 
 PRIVILEGED_UPCOMING_PREVIEW_LIMIT = 8
 FLAGGED_ATTEMPTS_PREVIEW_LIMIT = 6
@@ -354,7 +355,7 @@ def _flagged_attempts_subquery(exam_scope):
         .select_from(ProctoringEvent)
         .join(Attempt, ProctoringEvent.attempt_id == Attempt.id)
         .join(Exam, Attempt.exam_id == Exam.id)
-        .where(exam_scope)
+        .where(exam_scope, ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES))
         .group_by(ProctoringEvent.attempt_id)
         .subquery()
     )
