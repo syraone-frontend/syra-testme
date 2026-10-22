@@ -19,6 +19,30 @@ def _critical_messages(caplog) -> list[str]:
     return [record.getMessage() for record in caplog.records if record.levelno == logging.CRITICAL]
 
 
+def _boot_critical_messages(monkeypatch, caplog, tmp_path, *, marker_present: bool) -> list[str]:
+    """Run the per-boot startup entry point once and return its CRITICAL lines.
+
+    marker_present=False is a fresh container (init runs; is_test_env=True skips migrations).
+    marker_present=True is a restart/reboot where init already ran: nothing past the marker check may run.
+    """
+    marker = tmp_path / "syra-startup-init.done"
+    monkeypatch.setenv("SYRA_STARTUP_INIT_MARKER", str(marker))
+    monkeypatch.setenv("SYRA_STARTUP_INIT_LOCK", str(tmp_path / "syra-startup-init.lock"))
+    if marker_present:
+        marker.write_text("already initialised", encoding="utf-8")
+
+        def _must_not_run(**_kwargs):
+            raise AssertionError("startup init must not run again when the marker exists")
+
+        monkeypatch.setattr(app_main, "_run_startup_initialization", _must_not_run)
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="syra"):
+        app_main._run_startup_initialization_once_per_container(is_test_env=not marker_present)
+    assert marker.exists()
+    return _critical_messages(caplog)
+
+
 @pytest.mark.parametrize("url,expected", [
     ("postgresql+psycopg://u@127.0.0.1:5432/x", True),
     ("postgresql+psycopg://u@localhost/x", True),
@@ -64,7 +88,8 @@ def test_bypass_forced_off_on_production_like_stack(monkeypatch):
     assert s.precheck_test_bypass_enabled is True
 
 
-def test_startup_logs_critical_instead_of_crashing(monkeypatch, caplog):
+@pytest.mark.parametrize("marker_present", [False, True], ids=["fresh-boot", "marker-present"])
+def test_startup_logs_critical_instead_of_crashing(monkeypatch, caplog, tmp_path, marker_present):
     s = get_settings()
     monkeypatch.setattr(s, "PRECHECK_ALLOW_TEST_BYPASS", True)
     monkeypatch.setattr(s, "E2E_SEED_ENABLED", True)
@@ -79,16 +104,17 @@ def test_startup_logs_critical_instead_of_crashing(monkeypatch, caplog):
     assert "E2E_SEED_ENABLED" in critical[1]
     assert all("aws-0-eu.pooler.supabase.com" in message for message in critical)
 
-    # The whole startup path boots too, and never claims the bypass is active.
-    caplog.clear()
-    with caplog.at_level(logging.INFO, logger="syra"):
-        app_main._run_startup_initialization(is_test_env=True)
-    critical = _critical_messages(caplog)
+    # The per-boot entry point logs the same 2 lines exactly once, also when the init marker already
+    # exists (container restart / VM reboot), and never claims the bypass is active.
+    critical = _boot_critical_messages(monkeypatch, caplog, tmp_path, marker_present=marker_present)
     assert len(critical) == 2
+    assert "PRECHECK_ALLOW_TEST_BYPASS" in critical[0]
+    assert "E2E_SEED_ENABLED" in critical[1]
     assert not any(BYPASS_ACTIVE_LINE in message for message in critical)
 
 
-def test_local_stack_with_bypass_and_auto_migrations_boots(monkeypatch, caplog):
+@pytest.mark.parametrize("marker_present", [False, True], ids=["fresh-boot", "marker-present"])
+def test_local_stack_with_bypass_and_auto_migrations_boots(monkeypatch, caplog, tmp_path, marker_present):
     s = get_settings()
     monkeypatch.setattr(s, "PRECHECK_ALLOW_TEST_BYPASS", True)
     monkeypatch.setattr(s, "AUTO_APPLY_MIGRATIONS", True)
@@ -97,9 +123,8 @@ def test_local_stack_with_bypass_and_auto_migrations_boots(monkeypatch, caplog):
     monkeypatch.setattr(s, "DATABASE_URL", BUNDLED_DB)
 
     assert environment.startup_safety_warnings(s) == []
-    with caplog.at_level(logging.INFO, logger="syra"):
-        app_main._run_startup_initialization(is_test_env=True)  # setup-linux --local used to raise RuntimeError here
-    critical = _critical_messages(caplog)
+    # setup-linux --local used to raise RuntimeError here.
+    critical = _boot_critical_messages(monkeypatch, caplog, tmp_path, marker_present=marker_present)
     assert len(critical) == 1
     assert BYPASS_ACTIVE_LINE in critical[0]
 

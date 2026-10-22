@@ -413,7 +413,6 @@ def _log_startup_safety() -> None:
 
 def _run_startup_initialization(*, is_test_env: bool) -> None:
     _assert_required_api_routes()
-    _log_startup_safety()
     if is_test_env:
         logger.info("Skipping automatic Alembic migrations in test environment")
         return
@@ -425,7 +424,12 @@ def _run_startup_initialization(*, is_test_env: bool) -> None:
 
 
 def _run_startup_initialization_once_per_container(*, is_test_env: bool) -> None:
-    """Serialize startup init so gunicorn workers do not race migrations."""
+    """Serialize startup init so gunicorn workers do not race migrations.
+
+    The safety lines are logged first, on every boot: the marker below survives container restarts and VM
+    reboots, and an ignored test-only switch must still be reported then.
+    """
+    _log_startup_safety()
     marker_path = Path(os.getenv("SYRA_STARTUP_INIT_MARKER", "/tmp/syra-startup-init.done"))
     lock_path = Path(os.getenv("SYRA_STARTUP_INIT_LOCK", "/tmp/syra-startup-init.lock"))
 
