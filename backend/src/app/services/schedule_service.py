@@ -16,6 +16,7 @@ from .audit import write_audit_log
 from .sanitization import sanitize_plain_text
 from .normalized_relations import exam_archived_at
 from ..core.i18n import translate as _t
+from ..modules.users.service import schedulable_learners_clause
 from .notifications import notify_user
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,24 @@ _schedule_list_cache: TimedSingleFlightCache[list[ScheduleRead]] = TimedSingleFl
 def ensure_exam_schedulable(exam: Exam | None) -> None:
     if exam and exam_archived_at(exam):
         raise HTTPException(status_code=400, detail=_t("cannot_schedule_archived"))
+
+
+def _actor_can_link_user(db: Session, actor, user: User | None) -> bool:
+    """True when ``user`` is a LEARNER the actor created, or who attempted or is scheduled on the actor's exams."""
+    if user is None or user.role != RoleEnum.LEARNER:
+        return False
+    return bool(
+        db.scalar(
+            select(func.count()).select_from(User).where(User.id == user.id, schedulable_learners_clause(actor))
+        )
+    )
+
+
+def _schedulable_learner_or_404(db: Session, actor, user_id) -> User:
+    user = db.get(User, user_id) if user_id else None
+    if not _actor_can_link_user(db, actor, user):
+        raise HTTPException(status_code=404, detail=_t("user_not_found"))
+    return user
 
 
 def validate_schedule_time(
@@ -108,6 +127,7 @@ def create_schedule(*, db: Session, body: ScheduleBase, actor) -> ScheduleRead:
     if exam is not None:
         ensure_exam_owner(exam, actor)
     ensure_exam_schedulable(exam)
+    _schedulable_learner_or_404(db, actor, body.user_id)
     existing = db.scalar(select(Schedule).where(Schedule.user_id == body.user_id, Schedule.exam_id == exam_id))
     if existing:
         raise HTTPException(status_code=409, detail=_t("schedule_already_exists"))

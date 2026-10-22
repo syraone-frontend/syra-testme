@@ -123,6 +123,7 @@ def make_user(db):
         role: RoleEnum,
         password: str = "Password123!",
         is_active: bool = True,
+        created_by_id=None,
     ) -> User:
         user = User(
             email=email,
@@ -131,6 +132,7 @@ def make_user(db):
             role=role,
             is_active=is_active,
             hashed_password=hash_password(password),
+            created_by_id=created_by_id,
         )
         db.add(user)
         db.commit()
@@ -151,12 +153,14 @@ def admin_user(make_user) -> User:
 
 
 @pytest.fixture()
-def learner_user(make_user) -> User:
+def learner_user(make_user, admin_user) -> User:
+    # Created by admin_user, as in production, so admin_user may schedule this learner.
     return make_user(
         email="learner@example.com",
         name="Learner User",
         user_id="LRN001",
         role=RoleEnum.LEARNER,
+        created_by_id=admin_user.id,
     )
 
 

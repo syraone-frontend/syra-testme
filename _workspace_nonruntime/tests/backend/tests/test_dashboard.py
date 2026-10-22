@@ -6,7 +6,7 @@ from src.app.modules.users.repository import UserRepository
 from src.app.modules.users.service import UserService, visible_users_clause
 from src.app.utils.pagination import PaginationParams
 
-from tests.test_attempts import _assign_exam_to_learner, _create_open_exam, _start_attempt
+from tests.test_attempts import _assign_exam_to_learner, _create_open_exam, _insert_schedule, _start_attempt
 
 
 def _headers_for(user: User) -> dict[str, str]:
@@ -65,8 +65,8 @@ def test_dashboard_counts_users_created_but_never_scheduled_or_attempted(client,
     scheduled_only = make_user(email="s@example.com", name="S", user_id="SCH001", role=RoleEnum.LEARNER)
     attempted = make_user(email="a@example.com", name="A", user_id="ATT001", role=RoleEnum.LEARNER)
     exam, question = _create_open_exam(client, admin_headers)
-    _assign_exam_to_learner(client, admin_headers, exam["id"], scheduled_only.id, db)
-    _assign_exam_to_learner(client, admin_headers, exam["id"], attempted.id, db)
+    _insert_schedule(db, exam["id"], scheduled_only.id)
+    _insert_schedule(db, exam["id"], attempted.id)
     _start_attempt(client, _headers_for(attempted), exam["id"], question["id"], "B")
     _create_learner_via_api(client, admin_headers, "003")
 
@@ -82,7 +82,7 @@ def test_dashboard_user_counts_exclude_other_admins_learners(client, admin_heade
     _create_learner_via_api(client, headers_b, "901")
     b_scheduled = make_user(email="bs@example.com", name="BS", user_id="BSC001", role=RoleEnum.LEARNER)
     b_exam, _ = _create_open_exam(client, headers_b, title="Admin B Exam")
-    _assign_exam_to_learner(client, headers_b, b_exam["id"], b_scheduled.id, db)
+    _insert_schedule(db, b_exam["id"], b_scheduled.id)
 
     body_a = client.get("/api/dashboard/", headers=admin_headers).json()
     assert body_a["total_users"] == 1
@@ -101,11 +101,11 @@ def test_visible_users_clause_matches_list_users(client, admin_headers, admin_us
     attempted = make_user(email="at@example.com", name="At", user_id="ATT002", role=RoleEnum.LEARNER)
     stranger = make_user(email="st@example.com", name="St", user_id="STR001", role=RoleEnum.LEARNER)
     exam, _question = _create_open_exam(client, admin_headers)
-    _assign_exam_to_learner(client, admin_headers, exam["id"], scheduled.id, db)
+    _insert_schedule(db, exam["id"], scheduled.id)
     db.add(Attempt(exam_id=exam["id"], user_id=attempted.id, status=AttemptStatus.SUBMITTED))
     db.commit()
     other_exam, _ = _create_open_exam(client, _headers_for(other), title="Other Admin Exam")
-    _assign_exam_to_learner(client, _headers_for(other), other_exam["id"], stranger.id, db)
+    _insert_schedule(db, other_exam["id"], stranger.id)
 
     clause_ids = {str(i) for i in db.scalars(select(User.id).where(visible_users_clause(admin_user)))}
     service = UserService(UserRepository(db))

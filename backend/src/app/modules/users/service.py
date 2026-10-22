@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import load_only
 
 from ...api.deps import load_permission_rows, parse_uuid_param, permission_allowed
@@ -32,14 +32,18 @@ _user_list_cache: TimedSingleFlightCache[dict] = TimedSingleFlightCache(ttl_seco
 _learners_cache: TimedSingleFlightCache[list[UserRead]] = TimedSingleFlightCache(ttl_seconds=15.0)
 
 
-def _visible_users_clause_for_id(actor_id):
+def _linked_users_clause_for_id(actor_id):
+    """Users linked to an actor: created by them, or attempted or scheduled on their exams (not "self")."""
     actor_exam_ids = select(Exam.id).where(Exam.created_by_id == actor_id)
     return or_(
-        User.id == actor_id,
         User.created_by_id == actor_id,
         User.id.in_(select(Attempt.user_id).where(Attempt.exam_id.in_(actor_exam_ids))),
         User.id.in_(select(Schedule.user_id).where(Schedule.exam_id.in_(actor_exam_ids))),
     )
+
+
+def _visible_users_clause_for_id(actor_id):
+    return or_(User.id == actor_id, _linked_users_clause_for_id(actor_id))
 
 
 def visible_users_clause(actor):
@@ -48,6 +52,15 @@ def visible_users_clause(actor):
     Single source of truth for "my users", shared by the Users page and the dashboard counts.
     """
     return _visible_users_clause_for_id(actor.id)
+
+
+def schedulable_learners_clause(actor):
+    """Learners an admin/instructor may schedule or import attempts for: LEARNER and linked to the actor.
+
+    Shared by the scheduling picker and the schedule/import write checks, so the picker never offers a
+    learner the write would reject.
+    """
+    return and_(User.role == RoleEnum.LEARNER, _linked_users_clause_for_id(actor.id))
 
 
 class UserService:
@@ -148,7 +161,6 @@ class UserService:
         )
 
         def _load_learners() -> list[UserRead]:
-            actor_exam_ids = select(Exam.id).where(Exam.created_by_id == current.id)
             query = (
                 select(User)
                 .options(
@@ -163,18 +175,7 @@ class UserService:
                         User.updated_at,
                     )
                 )
-                .where(User.role == RoleEnum.LEARNER)
-                .where(
-                    or_(
-                        User.created_by_id == current.id,
-                        User.id.in_(
-                            select(Attempt.user_id).where(Attempt.exam_id.in_(actor_exam_ids))
-                        ),
-                        User.id.in_(
-                            select(Schedule.user_id).where(Schedule.exam_id.in_(actor_exam_ids))
-                        ),
-                    )
-                )
+                .where(schedulable_learners_clause(current))
             )
             if is_active is not None:
                 query = query.where(User.is_active == is_active)

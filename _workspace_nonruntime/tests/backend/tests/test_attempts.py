@@ -2,12 +2,27 @@ from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 import time
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 import src.app.modules.proctoring.routes_public as proctoring_routes
 from src.app.core.config import get_settings
 from src.app.core.security import create_access_token
-from src.app.models import Attempt, AttemptAnswer, GradingScale, Question, RoleEnum, Schedule, User
+from src.app.models import (
+    AccessMode,
+    Attempt,
+    AttemptAnswer,
+    Course,
+    CourseStatus,
+    Exam,
+    ExamStatus,
+    ExamType,
+    GradingScale,
+    Node,
+    Question,
+    RoleEnum,
+    Schedule,
+    User,
+)
 
 
 def _assign_exam_to_learner(client, admin_headers, exam_id, learner_id, db):
@@ -28,6 +43,20 @@ def _assign_exam_to_learner(client, admin_headers, exam_id, learner_id, db):
     db.commit()
     db.refresh(schedule)
     return response.json()
+
+
+def _insert_schedule(db, exam_id, user_id):
+    """Insert an already-open schedule directly, bypassing the API's visibility check."""
+    schedule = Schedule(
+        exam_id=exam_id,
+        user_id=user_id,
+        access_mode=AccessMode.OPEN,
+        scheduled_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+    )
+    db.add(schedule)
+    db.commit()
+    db.refresh(schedule)
+    return schedule
 
 
 def _create_open_exam(client, admin_headers, *, grading_scale_id=None, learner_id=None, db=None, title="Practice Test"):
@@ -547,13 +576,8 @@ def test_admin_attempt_list_only_shows_owned_exam_attempts(client, admin_headers
     other_admin_headers = {
         "Authorization": f"Bearer {create_access_token(str(other_admin.id), other_admin.user_id, other_admin.role.value, name=other_admin.name, email=other_admin.email)}",
     }
-    other_exam, other_question = _create_open_exam(
-        client,
-        other_admin_headers,
-        learner_id=learner_user.id,
-        db=db,
-        title="Practice Test - Other",
-    )
+    other_exam, other_question = _create_open_exam(client, other_admin_headers, title="Practice Test - Other")
+    _insert_schedule(db, other_exam["id"], learner_user.id)
     other_attempt_id, _, other_submit_response = _start_attempt(
         client,
         learner_headers,
@@ -587,9 +611,8 @@ def _two_admins_with_one_attempt_each(client, admin_headers, learner_headers, le
     other_admin_headers = {
         "Authorization": f"Bearer {create_access_token(str(other_admin.id), other_admin.user_id, other_admin.role.value, name=other_admin.name, email=other_admin.email)}",
     }
-    other_exam, other_question = _create_open_exam(
-        client, other_admin_headers, learner_id=learner_user.id, db=db, title="Purge - Other"
-    )
+    other_exam, other_question = _create_open_exam(client, other_admin_headers, title="Purge - Other")
+    _insert_schedule(db, other_exam["id"], learner_user.id)
     other_attempt_id, _, other_submit = _start_attempt(
         client, learner_headers, other_exam["id"], other_question["id"], "B"
     )
@@ -644,3 +667,101 @@ def test_purge_forbidden_on_production_like_stack(
     assert response.status_code == 403
     db.expunge_all()
     assert db.get(Attempt, own_attempt_id) is not None
+
+
+def _create_learner_as(client, headers, suffix: str) -> dict:
+    response = client.post(
+        "/api/users/",
+        headers=headers,
+        json={
+            "email": f"import.{suffix}@example.com",
+            "name": f"Import {suffix}",
+            "user_id": f"IMP{suffix}",
+            "role": "LEARNER",
+            "password": "Password123!",
+            "is_active": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _insert_exam_owned_by(db, owner: User, title: str) -> Exam:
+    course = Course(title=f"{title} Course", description="", status=CourseStatus.PUBLISHED, created_by_id=owner.id)
+    db.add(course)
+    db.flush()
+    node = Node(course_id=course.id, title="Module 1", order=0)
+    db.add(node)
+    db.flush()
+    exam = Exam(
+        node_id=node.id,
+        title=title,
+        type=ExamType.MCQ,
+        status=ExamStatus.OPEN,
+        max_attempts=1,
+        created_by_id=owner.id,
+    )
+    db.add(exam)
+    db.commit()
+    db.refresh(exam)
+    return exam
+
+
+def test_import_attempts_skips_user_not_visible_to_actor(client, admin_headers, make_user, db):
+    admin_b = make_user(email="import-b@example.com", name="Admin B", user_id="ADM301", role=RoleEnum.ADMIN)
+    stranger = make_user(email="import-str@example.com", name="Stranger", user_id="STR301", role=RoleEnum.LEARNER)
+    own_learner = _create_learner_as(client, admin_headers, "301")
+    _create_open_exam(client, admin_headers, title="Shared Import Title")
+    _insert_exam_owned_by(db, admin_b, "Shared Import Title")
+    _insert_exam_owned_by(db, admin_b, "B Only Import Title")
+
+    response = client.post(
+        "/api/attempts/import",
+        headers=admin_headers,
+        json=[
+            {"user_id": admin_b.user_id, "test_title": "Shared Import Title", "score": 90},
+            {"user_id": stranger.email, "test_title": "Shared Import Title", "score": 90},
+            {"user_id": own_learner["user_id"], "test_title": "B Only Import Title", "score": 90},
+        ],
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+    db.expire_all()
+    target_ids = [admin_b.id, stranger.id, own_learner["id"]]
+    assert db.scalar(select(func.count(Attempt.id)).where(Attempt.user_id.in_(target_ids))) == 0
+    assert client.get(f"/api/users/{admin_b.id}", headers=admin_headers).status_code == 404
+
+
+def test_import_attempts_creates_for_visible_learner(client, admin_headers, db):
+    learner = _create_learner_as(client, admin_headers, "302")
+    exam, _question = _create_open_exam(client, admin_headers, title="Visible Import Title")
+
+    response = client.post(
+        "/api/attempts/import",
+        headers=admin_headers,
+        json=[{"user_id": learner["user_id"], "test_title": "Visible Import Title", "score": 80}],
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body) == 1
+    assert body[0]["exam_id"] == exam["id"]
+    listed = client.get("/api/attempts/", headers=admin_headers)
+    assert listed.status_code == 200
+    assert body[0]["id"] in {item["id"] for item in listed.json()["items"]}
+
+
+def test_get_user_still_404_for_scheduled_only_learner(client, admin_headers, make_user, db):
+    admin_b = make_user(email="sched-only-b@example.com", name="Admin B", user_id="ADM303", role=RoleEnum.ADMIN)
+    learner = make_user(
+        email="sched-only@example.com", name="Sched Only", user_id="SCO303", role=RoleEnum.LEARNER, created_by_id=admin_b.id
+    )
+    exam, _question = _create_open_exam(client, admin_headers, title="Scheduled Only Exam")
+    _insert_schedule(db, exam["id"], learner.id)
+
+    listed = client.get("/api/users/?limit=100", headers=admin_headers)
+    assert listed.status_code == 200
+    assert str(learner.id) in {item["id"] for item in listed.json()["items"]}
+
+    assert client.get(f"/api/users/{learner.id}", headers=admin_headers).status_code == 404

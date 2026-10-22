@@ -70,6 +70,7 @@ from ...services.attempt_lifecycle import (
 from ...services.crypto_utils import encrypt_bytes
 from ...services.notifications import notify_user
 from ...services.pdf_fonts import draw_centred_shaped, draw_wrapped_centred_shaped
+from ...services.schedule_service import _actor_can_link_user
 from ...services.supabase_storage import upload_bytes as upload_bytes_to_supabase
 from ...modules.tests.proctoring_requirements import get_proctoring_requirements
 from ...utils.response_cache import TimedSingleFlightCache
@@ -2028,8 +2029,12 @@ def import_attempts(
         user = db.scalar(
             select(User).where((User.user_id == uid) | (User.email == uid))
         )
-        exam = db.scalar(select(Exam).where(Exam.title == test_title)) if test_title else None
-        if not user or not exam:
+        exam = (
+            db.scalar(select(Exam).where(Exam.title == test_title, Exam.created_by_id == current.id))
+            if test_title
+            else None
+        )
+        if not user or not exam or not _actor_can_link_user(db, current, user):
             continue
         ensure_exam_owner(exam, current, detail=_t("not_allowed"), status_code=status.HTTP_403_FORBIDDEN)
         attempt = Attempt(
