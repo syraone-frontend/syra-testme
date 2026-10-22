@@ -6,10 +6,14 @@ would hide every missing/invalid-row path, so the autouse fixture patches it to
 False in both namespaces that look it up (deps and admin_settings import it by name).
 """
 
+import importlib.util
 import json
 import uuid
+from pathlib import Path
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
@@ -20,6 +24,11 @@ from src.app.models import AuditLog, RoleEnum, SystemSettings
 
 PERMISSIONS_KEY = "permissions_config"
 GATED_ENDPOINT = "/api/proctoring/admin/sessions"  # proctoring.admin + ADMIN, DB only (no Redis)
+MIGRATION_FILE = next(
+    parent / "backend" / "alembic" / "versions" / "202610221200_bootstrap_permissions_config.py"
+    for parent in Path(__file__).resolve().parents
+    if (parent / "backend" / "alembic" / "versions").is_dir()
+)
 # The Roles page "Restore Defaults" list (frontend/src/utils/permissions.js) and any
 # row written before 2026-03-22: every default feature except proctoring.admin.
 LEGACY_ROWS = [dict(row) for row in deps.DEFAULT_PERMISSION_ROWS if row["feature"] != "proctoring.admin"]
@@ -55,6 +64,21 @@ def _stored_permissions_value(db):
 
 def _row(rows, feature):
     return next(row for row in rows if row["feature"] == feature)
+
+
+def _load_bootstrap_migration():
+    spec = importlib.util.spec_from_file_location("bootstrap_permissions_config_migration", MIGRATION_FILE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _run_bootstrap_migration(db):
+    module = _load_bootstrap_migration()
+    with db.get_bind().begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            module.upgrade()
+    deps.invalidate_permission_rows_cache()
 
 
 # --- merge helper -----------------------------------------------------------------
@@ -338,3 +362,35 @@ def test_put_permissions_config_rejects_oversized_merged_value(client, db, admin
     response = client.put(f"/api/admin-settings/{PERMISSIONS_KEY}", headers=admin_headers, json={"value": value})
 
     assert response.status_code == 400
+
+
+# --- bootstrap migration ----------------------------------------------------------------
+
+def test_bootstrap_migration_creates_row_once_when_absent(client, db, admin_headers):
+    _run_bootstrap_migration(db)
+    first_value = _stored_permissions_value(db)
+    _run_bootstrap_migration(db)
+
+    count = len(db.scalars(select(SystemSettings.id).where(SystemSettings.key == PERMISSIONS_KEY)).all())
+    assert count == 1
+    assert _stored_permissions_value(db) == first_value
+    rows = json.loads(first_value)
+    assert {row["feature"] for row in rows} == {row["feature"] for row in deps.DEFAULT_PERMISSION_ROWS}
+    assert _row(rows, "Manage Roles")["admin"] is True and _row(rows, "System Settings")["admin"] is True
+    assert client.get("/api/admin-settings/permissions/public", headers=admin_headers).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "existing_value", [json.dumps(LEGACY_ROWS), "not json", "[]"], ids=["customised", "invalid-json", "empty-list"]
+)
+def test_bootstrap_migration_never_overwrites_an_existing_row(db, existing_value):
+    _store_setting(db, PERMISSIONS_KEY, existing_value)
+
+    _run_bootstrap_migration(db)
+
+    assert _stored_permissions_value(db) == existing_value
+
+
+def test_bootstrap_migration_frozen_rows_match_the_current_defaults():
+    # The migration must not import the live constant, so a drift is caught here instead.
+    assert _load_bootstrap_migration().DEFAULT_PERMISSION_ROWS == deps.DEFAULT_PERMISSION_ROWS
