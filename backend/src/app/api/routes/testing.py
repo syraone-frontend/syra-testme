@@ -17,9 +17,10 @@ settings = get_settings()
 def require_local_testing_stack(db=Depends(get_db_dep)) -> None:
     """Refuse unless E2E seeding is switched on AND this process is on a local stack.
 
-    The session's own bind URL is checked, not just settings.DATABASE_URL, so what is actually connected counts.
+    Both the configured settings.DATABASE_URL and the session's own bind URL must be local: a non-None
+    database_url replaces the settings URL in e2e_seed_allowed, so each signal needs its own call.
     """
-    if not e2e_seed_allowed(settings, database_url=db.get_bind().url):
+    if not (e2e_seed_allowed(settings) and e2e_seed_allowed(settings, database_url=db.get_bind().url)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_t("seed_endpoint_disabled"))
 
 

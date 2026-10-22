@@ -50,6 +50,20 @@ def test_reset_seed_refused_on_production_like_stack(client, admin_user, db, mon
     assert db.get(User, admin_user.id) is not None
 
 
+def test_reset_seed_refused_when_configured_database_is_remote(client, admin_user, db, monkeypatch):
+    # The session bind stays local (test DB); only settings.DATABASE_URL points at a remote host, so the
+    # settings-level check is what has to refuse.
+    settings = get_settings()
+    _enable_e2e(monkeypatch)
+    monkeypatch.setattr(settings, "DATABASE_URL", "postgresql+psycopg://u:p@db.example.com:5432/x")
+
+    response = client.post("/api/testing/reset-seed")
+
+    assert response.status_code == 403
+    db.expunge_all()
+    assert db.get(User, admin_user.id) is not None
+
+
 def test_reset_seed_service_refuses_production_like_stack(db, monkeypatch):
     _enable_e2e(monkeypatch, app_env="production")
 
