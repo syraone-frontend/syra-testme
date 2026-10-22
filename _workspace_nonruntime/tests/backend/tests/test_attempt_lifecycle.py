@@ -576,6 +576,7 @@ def _assert_removed(session_factory, attempt_id, *, exam_id, learner_id, source,
     assert detail["user_id"] == str(learner_id)
     assert detail["source"] == source
     assert _parse(detail["deadline"]) == started + timedelta(seconds=60)
+    assert detail["selfie_path"] is None and detail["id_doc_path"] is None
 
 
 def _set_identity(session_factory, attempt_id, *, verified, passed_at):
@@ -745,6 +746,47 @@ def test_removed_attempt_identity_files_are_deleted(
     assert _sweep(session_factory) == {"removed": 1}
     assert [path.exists() for path in mine] == [False, False, False]
     assert other.exists()
+
+
+def test_removal_audit_detail_records_identity_paths(overdue_unverified_identity_attempt, session_factory):
+    # A failed precheck stores images before deciding: the audit row is the only trace of them after the delete.
+    attempt = overdue_unverified_identity_attempt
+    selfie, id_doc = f"identity/{attempt.id}_selfie_1.bin", f"identity/{attempt.id}_id_1.bin"
+    session = session_factory()
+    try:
+        row = session.get(Attempt, attempt.id)
+        row.selfie_path, row.id_doc_path = selfie, id_doc
+        session.commit()
+    finally:
+        session.close()
+
+    assert _sweep(session_factory) == {"removed": 1}
+    detail = json.loads(_removal_logs(session_factory, attempt.id)[0].detail)
+    assert detail["selfie_path"] == selfie
+    assert detail["id_doc_path"] == id_doc
+
+
+def test_removal_audit_detail_stays_valid_json_within_the_column(overdue_unverified_identity_attempt, session_factory):
+    attempt = overdue_unverified_identity_attempt
+    session = session_factory()
+    try:   # worst case: both paths at the column limit (512), full of characters JSON must escape
+        row = session.get(Attempt, attempt.id)
+        selfie, id_doc = '"\\' * 256, "\u00e9" * 512   # 512 chars each; escaped they need ~4 kB
+        row.selfie_path, row.id_doc_path = selfie, id_doc
+        session.commit()
+    finally:
+        session.close()
+
+    assert _sweep(session_factory) == {"removed": 1}
+    raw = _removal_logs(session_factory, attempt.id)[0].detail
+    assert len(raw) <= 2048
+    detail = json.loads(raw)
+    assert set(detail) == {"exam_id", "user_id", "source", "deadline", "selfie_path", "id_doc_path"}
+    assert detail["source"] == "sweeper"
+    # the path values are shortened prefixes, the rest of the record is intact
+    assert 0 < len(detail["id_doc_path"]) < len(id_doc) and id_doc.startswith(detail["id_doc_path"])
+    assert selfie.startswith(detail["selfie_path"])
+    assert detail["exam_id"] == str(attempt.exam_id)
 
 
 def test_removed_attempt_get_is_404_and_resolve_starts_fresh(

@@ -31,6 +31,7 @@ TIMEOUT_EVENT_TYPE = "AUTO_SUBMITTED_TIMEOUT"        # unchanged event_type (leg
 AUDIT_ACTION_UNVERIFIED_TIMEOUT_REMOVED = "ATTEMPT_REMOVED_UNVERIFIED_TIMEOUT"
 # backend/storage/identity: the directory precheck (EVIDENCE_DIR) and verify-identity write identity images to.
 IDENTITY_STORAGE_DIR = Path(__file__).resolve().parents[3] / "storage" / "identity"
+AUDIT_DETAIL_MAX_LENGTH = 2048                       # audit_logs.detail is String(2048)
 _IDENTITY_FLAG_KEYS = (                               # the keys get_proctoring_requirements reads for identity
     "identity_required",
     "id_verification_required",
@@ -196,18 +197,37 @@ def should_remove_unverified_attempt(db, attempt, deadline) -> bool:
     )
 
 
+def _removal_audit_detail(*, exam_id, user_id, source, deadline, selfie_path, id_doc_path) -> str:
+    """JSON for the removal audit row. Long paths are shortened (never the structure) to fit the detail column."""
+    def _render(limit: int) -> str:
+        return json.dumps({
+            "exam_id": str(exam_id),
+            "user_id": str(user_id),
+            "source": source,
+            "deadline": deadline.isoformat() if deadline is not None else None,
+            "selfie_path": selfie_path[:limit] if selfie_path is not None else None,
+            "id_doc_path": id_doc_path[:limit] if id_doc_path is not None else None,
+        })
+
+    limit = max(len(selfie_path or ""), len(id_doc_path or ""))
+    detail = _render(limit)
+    while len(detail) > AUDIT_DETAIL_MAX_LENGTH and limit > 0:
+        limit //= 2
+        detail = _render(limit)
+    return detail
+
+
 def remove_unverified_attempt(db, attempt, *, now, deadline, source: str) -> None:
     """Delete a never-verified empty attempt and write its audit row in one commit; then drop its identity files."""
     from ..modules.attempts.routes_public import _invalidate_attempt_list_cache
 
     # Copy what is needed after the delete: never read attributes of a deleted instance.
     attempt_id, exam_id, user_id = attempt.id, attempt.exam_id, attempt.user_id
-    detail = json.dumps({
-        "exam_id": str(exam_id),
-        "user_id": str(user_id),
-        "source": source,
-        "deadline": deadline.isoformat() if deadline is not None else None,
-    })
+    selfie_path, id_doc_path = attempt.selfie_path, attempt.id_doc_path   # the only trace of Supabase uploads
+    detail = _removal_audit_detail(
+        exam_id=exam_id, user_id=user_id, source=source, deadline=deadline,
+        selfie_path=selfie_path, id_doc_path=id_doc_path,
+    )
     db.add(AuditLog(
         user_id=None,                                  # the system acted
         action=AUDIT_ACTION_UNVERIFIED_TIMEOUT_REMOVED,
