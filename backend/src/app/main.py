@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from .api.router import router as api_router
 from .api.routes import media
 from .core.config import get_settings
+from .core.environment import startup_safety_warnings
 from .core.logging import setup_logging
 from .core.limiter import limiter
 from .core.security import verify_token
@@ -395,15 +396,24 @@ def _run_retention_cleanup() -> None:
     )
 
 
+def _log_startup_safety() -> None:
+    """Log the test-only switches at startup. Never raises: an env flag must not stop the app from booting.
+
+    Production-like stacks ignore the switches (core/environment.py); each one that is set anyway gets a
+    CRITICAL line with the reason. On a local stack, an active bypass is announced instead.
+    """
+    try:
+        for warning in startup_safety_warnings(settings):
+            logger.critical(warning)
+        if settings.precheck_test_bypass_enabled:
+            logger.critical("PRECHECK_ALLOW_TEST_BYPASS is enabled - identity verification accepts the local test bypass flag.")
+    except Exception:
+        logger.exception("Could not evaluate the startup safety checks")
+
+
 def _run_startup_initialization(*, is_test_env: bool) -> None:
     _assert_required_api_routes()
-    if settings.precheck_test_bypass_enabled:
-        if settings.AUTO_APPLY_MIGRATIONS and not getattr(settings, "E2E_SEED_ENABLED", False):
-            raise RuntimeError(
-                "PRECHECK_ALLOW_TEST_BYPASS=true is not allowed when AUTO_APPLY_MIGRATIONS=true (production mode). "
-                "Either disable the bypass or set E2E_SEED_ENABLED=true to confirm this is a test environment."
-            )
-        logger.critical("PRECHECK_ALLOW_TEST_BYPASS is enabled - identity verification accepts the local test bypass flag.")
+    _log_startup_safety()
     if is_test_env:
         logger.info("Skipping automatic Alembic migrations in test environment")
         return

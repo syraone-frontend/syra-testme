@@ -1073,11 +1073,11 @@ def _face_present(image_bytes: bytes) -> bool:
     cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
     classifier = cv2.CascadeClassifier(cascade_path)
     if classifier.empty():
-        return bool(settings.PRECHECK_ALLOW_TEST_BYPASS)
+        return settings.precheck_test_bypass_enabled
     try:
         faces = classifier.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(40, 40))
     except Exception:
-        return bool(settings.PRECHECK_ALLOW_TEST_BYPASS)
+        return settings.precheck_test_bypass_enabled
     return len(faces) > 0
 
 
@@ -1760,7 +1760,7 @@ async def verify_identity(
     # Only mark as verified if a face signature could be computed.
     # This endpoint captures a single photo — it does NOT compare faces.
     # Full identity verification (selfie vs ID) goes through /precheck.
-    verified = signature is not None or bool(settings.PRECHECK_ALLOW_TEST_BYPASS)
+    verified = signature is not None or settings.precheck_test_bypass_enabled
     attempt.identity_verified = verified
     attempt.id_verified = verified
     attempt.precheck_passed_at = datetime.now(timezone.utc) if verified else None

@@ -4,6 +4,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .environment import is_production_like
+
 _PLACEHOLDER_API_KEYS = {
     "",
     "change-me",
@@ -58,6 +60,9 @@ class Settings(BaseSettings):
     # Git SHA of the deployed commit, seeded by the deploy pipeline. Exposed at
     # /api/version so the deploy can verify the running app == the shipped commit.
     BUILD_SHA: str = Field(default="")
+    # Deployment marker written by scripts/setup-linux.sh ("local" or "production"). "production" (or "prod")
+    # makes the stack production-like even on a local database; see core/environment.py.
+    APP_ENV: str = Field(default="")
     RATE_LIMIT_LOGIN: str = Field(default="120/minute")
     RATE_LIMIT_REFRESH: str = Field(default="60/minute")
     RATE_LIMIT_FORGOT: str = Field(default="5/minute")
@@ -279,7 +284,8 @@ class Settings(BaseSettings):
 
     @property
     def precheck_test_bypass_enabled(self) -> bool:
-        return bool(self.PRECHECK_ALLOW_TEST_BYPASS)
+        # The effective switch: production-like stacks ignore PRECHECK_ALLOW_TEST_BYPASS (core/environment.py).
+        return bool(self.PRECHECK_ALLOW_TEST_BYPASS) and not is_production_like(self)
 
     @property
     def db_disable_pooling(self) -> bool:

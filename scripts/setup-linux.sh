@@ -42,6 +42,7 @@ Flags:
 
 Environment overrides:
 - SYRA_SETUP_MODE=auto|local|production
+- SYRA_APP_ENV=local|production (default: local in local PostgreSQL mode, else production)
 - SYRA_DATABASE_URL
 - SYRA_DATABASE_MIGRATION_URL
 - SYRA_POSTGRES_PASSWORD
@@ -261,6 +262,23 @@ set_env_value() {
 is_placeholder_secret() {
   local value="$1"
   [[ -z "$value" || "$value" == "change-me-to-a-random-32-character-string" || "$value" == "local-dev-secret-with-at-least-32-chars" ]]
+}
+
+is_placeholder_database_url() {
+  local value="$1"
+  [[ -z "$value" || "$value" == *"your-project-ref"* || "$value" == *"your-password"* || "$value" == *"your-region"* ]]
+}
+
+# Like first_non_empty, but also skips the placeholder URLs shipped in the example env files.
+first_real_database_url() {
+  local value
+  for value in "$@"; do
+    if ! is_placeholder_database_url "$value"; then
+      printf '%s' "$value"
+      return 0
+    fi
+  done
+  return 0
 }
 
 configure_compose_files() {
@@ -535,8 +553,9 @@ if [[ "$SETUP_MODE" == "production" ]]; then
   DATABASE_URL="${SYRA_DATABASE_URL:-$(first_non_empty "$existing_root_database_url" "$existing_database_url" "$LOCAL_DATABASE_URL")}"
   DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_non_empty "$existing_root_database_migration_url" "$existing_database_migration_url" "$existing_backend_local_database_migration_url" "")}"
 else
-  DATABASE_URL="${SYRA_DATABASE_URL:-$(first_non_empty "$existing_database_url" "$existing_root_database_url" "$LOCAL_DATABASE_URL")}"
-  DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_non_empty "$existing_database_migration_url" "$existing_root_database_migration_url" "$existing_backend_local_database_migration_url" "")}"
+  # Skip the example placeholders: a fresh checkout then resolves to the bundled 'db' service.
+  DATABASE_URL="${SYRA_DATABASE_URL:-$(first_real_database_url "$existing_database_url" "$existing_root_database_url" "$LOCAL_DATABASE_URL")}"
+  DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_real_database_url "$existing_database_migration_url" "$existing_root_database_migration_url" "$existing_backend_local_database_migration_url" "")}"
 fi
 JWT_SECRET="${SYRA_JWT_SECRET:-$(first_non_empty "$existing_jwt_secret" "$existing_root_jwt_secret" "")}"
 FRONTEND_URL="${SYRA_FRONTEND_URL:-$(first_non_empty "$existing_frontend_url" "$existing_root_public_frontend_url" "http://localhost")}"
@@ -584,6 +603,19 @@ case "$SETUP_MODE" in
     die "Unsupported setup mode: ${SETUP_MODE}. Use auto, local, or production."
     ;;
 esac
+
+if [[ "$RUN_LOCAL_DB" == "1" ]]; then
+  # Local mode runs the bundled 'db' service: never inherit another database from the env files
+  # (the root .env holds the host-side URL for native runs). Only SYRA_APP_DATABASE_URL and
+  # SYRA_DATABASE_MIGRATION_URL point the containers elsewhere.
+  if [[ "$DATABASE_URL" != *"@db:"* ]]; then
+    log "Local mode uses the bundled 'db' database, not the external DATABASE_URL (set SYRA_APP_DATABASE_URL to override)."
+    DATABASE_URL="$LOCAL_DATABASE_URL"
+  fi
+  if [[ "${DATABASE_MIGRATION_URL:-}" != *"@db:"* ]]; then
+    DATABASE_MIGRATION_URL=""
+  fi
+fi
 
 if [[ "$RUN_LOCAL_DB" == "0" ]]; then
   derived_supabase_migration_url=""
@@ -634,6 +666,16 @@ if [[ "$PREPARE_ONLY" -eq 0 && "$RUN_LOCAL_DB" == "0" && "$DATABASE_URL" == "$LO
 fi
 
 configure_compose_files
+
+# Deployment marker for the backend (core/environment.py). APP_ENV=production makes it ignore the
+# test-only switches (PRECHECK_ALLOW_TEST_BYPASS, E2E_SEED_ENABLED), as does a non-local database host.
+if [[ -n "${SYRA_APP_ENV:-}" ]]; then
+  APP_ENV_VALUE="${SYRA_APP_ENV}"
+elif [[ "$RUN_LOCAL_DB" == "1" ]]; then
+  APP_ENV_VALUE="local"
+else
+  APP_ENV_VALUE="production"
+fi
 
 if [[ -n "${SYRA_PRECHECK_ALLOW_TEST_BYPASS:-}" ]]; then
   PRECHECK_ALLOW_TEST_BYPASS="${SYRA_PRECHECK_ALLOW_TEST_BYPASS}"
@@ -730,8 +772,8 @@ if [[ "$RUN_LOCAL_DB" == "1" ]]; then
   APP_CORS_ORIGINS_DEFAULT="http://localhost:5173,http://127.0.0.1:5173"
   FRONTEND_DEV_API_BASE_URL_DEFAULT="http://127.0.0.1:8000/api"
 
-  APP_DATABASE_URL="${SYRA_APP_DATABASE_URL:-$(first_non_empty "$existing_backend_local_database_url" "$existing_root_database_url" "$APP_DATABASE_URL_DEFAULT")}"
-  APP_DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_non_empty "$existing_backend_local_database_migration_url" "$existing_root_database_migration_url" "$DATABASE_MIGRATION_URL")}"
+  APP_DATABASE_URL="${SYRA_APP_DATABASE_URL:-$(first_real_database_url "$existing_backend_local_database_url" "$existing_root_database_url" "$APP_DATABASE_URL_DEFAULT")}"
+  APP_DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_real_database_url "$existing_backend_local_database_migration_url" "$existing_root_database_migration_url" "$DATABASE_MIGRATION_URL")}"
   APP_FRONTEND_URL="${SYRA_APP_FRONTEND_URL:-$(first_non_empty "$existing_backend_local_frontend_url" "$existing_root_frontend_url" "$APP_FRONTEND_URL_DEFAULT")}"
   APP_BACKEND_URL="${SYRA_APP_BACKEND_URL:-$(first_non_empty "$existing_backend_local_backend_url" "$existing_root_backend_url" "$APP_BACKEND_URL_DEFAULT")}"
   APP_CORS_ORIGINS="${SYRA_APP_CORS_ORIGINS:-$(first_non_empty "$existing_backend_local_cors_origins" "$existing_root_cors_origins" "$APP_CORS_ORIGINS_DEFAULT")}"
@@ -793,6 +835,7 @@ set_env_value "$BACKEND_LOCAL_ENV" "FRONTEND_BASE_URL" "$APP_FRONTEND_URL"
 set_env_value "$BACKEND_LOCAL_ENV" "BACKEND_BASE_URL" "$APP_BACKEND_URL"
 set_env_value "$BACKEND_LOCAL_ENV" "CORS_ORIGINS" "$APP_CORS_ORIGINS"
 set_env_value "$BACKEND_LOCAL_ENV" "AUTO_APPLY_MIGRATIONS" "$AUTO_APPLY_MIGRATIONS_VALUE"
+set_env_value "$BACKEND_LOCAL_ENV" "APP_ENV" "$APP_ENV_VALUE"
 set_env_value "$BACKEND_LOCAL_ENV" "PRECHECK_ALLOW_TEST_BYPASS" "$PRECHECK_ALLOW_TEST_BYPASS"
 set_env_value "$BACKEND_LOCAL_ENV" "WEB_REPORT_SCHEDULER_ENABLED" "$WEB_REPORT_SCHEDULER_ENABLED"
 set_env_value "$BACKEND_LOCAL_ENV" "DB_DISABLE_POOLING" "$DB_DISABLE_POOLING_VALUE"
@@ -809,8 +852,19 @@ set_env_value "$BACKEND_LOCAL_ENV" "MAX_VIDEO_UPLOAD_MB" "512"
 set_env_value "$BACKEND_LOCAL_ENV" "MEDIA_STORAGE_PROVIDER" "$MEDIA_STORAGE_PROVIDER"
 set_env_value "$BACKEND_LOCAL_ENV" "PROCTORING_VIDEO_STORAGE_PROVIDER" "$PROCTORING_VIDEO_STORAGE_PROVIDER"
 
-set_env_value "$BACKEND_ENV" "DATABASE_URL" "$APP_DATABASE_URL"
-set_env_value "$BACKEND_ENV" "DATABASE_MIGRATION_URL" "$APP_DATABASE_MIGRATION_URL"
+if [[ "$RUN_LOCAL_DB" == "1" ]]; then
+  # backend/.env.docker is read INSIDE the containers: point it at the bundled 'db' service unless
+  # SYRA_APP_DATABASE_URL says otherwise, never at the host-side APP_DATABASE_URL meant for native
+  # runs (backend/.env). An empty migration URL makes the backend use DATABASE_URL.
+  CONTAINER_DATABASE_URL="${SYRA_APP_DATABASE_URL:-$DATABASE_URL}"
+  CONTAINER_DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-${DATABASE_MIGRATION_URL:-}}"
+else
+  CONTAINER_DATABASE_URL="$APP_DATABASE_URL"
+  CONTAINER_DATABASE_MIGRATION_URL="$APP_DATABASE_MIGRATION_URL"
+fi
+set_env_value "$BACKEND_ENV" "DATABASE_URL" "$CONTAINER_DATABASE_URL"
+set_env_value "$BACKEND_ENV" "DATABASE_MIGRATION_URL" "$CONTAINER_DATABASE_MIGRATION_URL"
+set_env_value "$BACKEND_ENV" "APP_ENV" "$APP_ENV_VALUE"
 set_env_value "$BACKEND_ENV" "JWT_SECRET" "$JWT_SECRET"
 set_env_value "$BACKEND_ENV" "FRONTEND_BASE_URL" "$FRONTEND_URL"
 set_env_value "$BACKEND_ENV" "BACKEND_BASE_URL" "$BACKEND_URL"
