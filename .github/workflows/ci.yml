@@ -49,6 +49,12 @@ jobs:
           python -m pip install -r requirements.txt pytest
       - name: Run pytest
         run: python -m pytest -q ../_workspace_nonruntime/tests/backend/tests
+      - name: Run backend/tests
+        # Separate process: this suite imports the app as `app` (PYTHONPATH=src), the suite above as `src.app`.
+        if: ${{ !cancelled() }}
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests
 
   frontend-test:
     runs-on: ubuntu-latest
