@@ -1476,7 +1476,9 @@ def test_user_preferences_are_upserted_per_user():
     assert fetched.value == updated.value
 
 
-def test_verify_identity_marks_precheck_fields_for_submit():
+def test_verify_identity_marks_precheck_fields_for_submit(monkeypatch):
+    # A learner may only use the single-photo endpoint as the test hook, so enable the bypass explicitly.
+    monkeypatch.setattr(attempts_routes._impl.settings, "PRECHECK_ALLOW_TEST_BYPASS", True)
     attempt_id = uuid.uuid4()
     user_id = uuid.uuid4()
     exam_id = uuid.uuid4()

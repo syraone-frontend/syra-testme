@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import inspect
 import json
+import logging
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
@@ -68,6 +69,7 @@ from ...utils.pagination import MAX_PAGE_SIZE, build_page_response, clamp_sort_f
 
 router = APIRouter()
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 CERTIFICATE_REVIEW_APPROVED = "CERTIFICATE_REVIEW_APPROVED"
 CERTIFICATE_REVIEW_REJECTED = "CERTIFICATE_REVIEW_REJECTED"
@@ -1742,6 +1744,12 @@ async def verify_identity(
 
     if current.role == RoleEnum.LEARNER:
         if attempt.user_id != current.id:
+            raise HTTPException(status_code=403, detail=_t("not_allowed"))
+        if not settings.precheck_test_bypass_enabled:
+            # One photo, no ID document, no comparison: a staff override, not a learner path.
+            # Learners verify through POST /api/precheck/{id}; they may use this endpoint only
+            # as the E2E/test hook that exists while PRECHECK_ALLOW_TEST_BYPASS is on.
+            logger.warning("Learner %s tried single-photo self-verification on attempt %s", current.id, attempt_pk)
             raise HTTPException(status_code=403, detail=_t("not_allowed"))
     else:
         exam = attempt.exam or db.get(Exam, attempt.exam_id)

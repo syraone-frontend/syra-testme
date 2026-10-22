@@ -8,6 +8,7 @@ _largest_face_box, and (c) prove the vendored cascade is used even when cv2.data
 import base64
 import hashlib
 import logging
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,9 +20,11 @@ import src.app.api.routes.attempts as attempts_shim
 import src.app.api.routes.precheck as precheck_routes
 import src.app.detection.face_verification as face_verification
 import src.app.main as app_main
+import src.app.modules.attempts.routes_public as attempts_impl
 from src.app.core.i18n import _load_messages, translate
+from src.app.core.security import create_access_token
 from src.app.detection import haar_cascade
-from src.app.models import Attempt, AttemptStatus, Course, CourseStatus, Exam, ExamStatus, ExamType, Node
+from src.app.models import Attempt, AttemptStatus, Course, CourseStatus, Exam, ExamStatus, ExamType, Node, RoleEnum
 from src.app.services.normalized_relations import set_exam_proctoring
 
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "frontend" / "tests" / "e2e" / "fixtures"
@@ -286,3 +289,67 @@ def test_face_present_rejects_empty_and_garbage_bytes():
     # _face_present used to call cv2.imdecode on an empty buffer (raises -> 500).
     assert attempts_shim._face_present(b"") is False
     assert attempts_shim._face_present(b"not an image") is False
+
+
+# --------------------------------------------------------------------------- N3: single-photo verify-identity
+
+
+@pytest.fixture()
+def stub_identity_photo(monkeypatch):
+    # The shim (src.app.api.routes.attempts) forwards these at call time.
+    monkeypatch.setattr(attempts_shim, "_face_present", lambda _raw: True)
+    monkeypatch.setattr(attempts_shim, "compute_face_signature", lambda _raw: [0.1, 0.2, 0.3])
+    monkeypatch.setattr(attempts_shim, "_save_identity_photo", lambda *_a, **_k: None)
+
+
+def _verify_identity(client, headers, attempt_id):
+    return client.post(
+        f"/api/attempts/{attempt_id}/verify-identity",
+        headers=headers,
+        json={"photo_base64": _data_url(SELFIE, "image/jpeg")},
+    )
+
+
+def test_learner_cannot_self_verify_identity_when_bypass_is_off(client, db, learner_headers, identity_attempt, stub_identity_photo, monkeypatch):
+    monkeypatch.setattr(attempts_impl.settings, "PRECHECK_ALLOW_TEST_BYPASS", False)
+
+    response = _verify_identity(client, learner_headers, identity_attempt.id)
+
+    assert response.status_code == 403
+    attempt = _reload(db, identity_attempt)
+    assert attempt.identity_verified is False and attempt.precheck_passed_at is None
+
+
+def test_learner_self_verify_kept_as_test_hook_when_bypass_is_on(client, db, learner_headers, identity_attempt, stub_identity_photo, monkeypatch):
+    # E2E specs (admin-wizard, core-test-cycle, full-proctoring-full-cycle) bootstrap this way.
+    monkeypatch.setattr(attempts_impl.settings, "PRECHECK_ALLOW_TEST_BYPASS", True)
+
+    response = _verify_identity(client, learner_headers, identity_attempt.id)
+
+    assert response.status_code == 200
+    assert response.json()["identity_verified"] is True
+
+
+def test_exam_owner_can_verify_identity_with_bypass_off(client, db, admin_headers, identity_attempt, stub_identity_photo, monkeypatch):
+    monkeypatch.setattr(attempts_impl.settings, "PRECHECK_ALLOW_TEST_BYPASS", False)
+
+    response = _verify_identity(client, admin_headers, identity_attempt.id)
+
+    assert response.status_code == 200
+    assert response.json()["identity_verified"] is True
+    assert _reload(db, identity_attempt).precheck_passed_at is not None
+
+
+def test_instructor_who_does_not_own_the_exam_cannot_verify_identity(client, make_user, identity_attempt, stub_identity_photo, monkeypatch):
+    monkeypatch.setattr(attempts_impl.settings, "PRECHECK_ALLOW_TEST_BYPASS", False)
+    other = make_user(email="other-instructor@example.com", name="Other Instructor", user_id="INS999", role=RoleEnum.INSTRUCTOR)
+    token = create_access_token(str(other.id), other.user_id, other.role.value, name=other.name, email=other.email)
+
+    response = _verify_identity(client, {"Authorization": f"Bearer {token}"}, identity_attempt.id)
+
+    assert response.status_code == 403  # ensure_exam_owner is called with status_code=403 here
+
+
+def test_verify_identity_unknown_attempt_is_404(client, admin_headers, stub_identity_photo):
+    response = _verify_identity(client, admin_headers, uuid.uuid4())
+    assert response.status_code == 404
