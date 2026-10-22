@@ -503,77 +503,35 @@ def _run_report_scheduler_tick_sync() -> None:
 
 
 def _auto_submit_stale_attempts() -> None:
-    """Find IN_PROGRESS attempts past their time limit and auto-submit them."""
-    from datetime import timedelta
-    from .models import Attempt, AttemptStatus, Exam, ProctoringEvent, SeverityEnum
-    from .modules.attempts.routes_public import _auto_score_attempt
+    """Close IN_PROGRESS attempts whose time limit (plus the 30 s grace) has passed."""
+    from .services.attempt_lifecycle import sweep_overdue_attempts
 
-    now = datetime.now(timezone.utc)
-    submitted = 0
     try:
-        with SessionLocal() as db:
-            # Find all IN_PROGRESS attempts
-            stale = db.scalars(
-                select(Attempt).where(
-                    Attempt.status == AttemptStatus.IN_PROGRESS,
-                    Attempt.started_at.isnot(None),
-                )
-            ).all()
-
-            for attempt in stale:
-                # Determine the deadline: time_limit + 30min grace, or 24h fallback
-                exam = attempt.exam
-                time_limit_min = getattr(exam, "time_limit", None) if exam else None
-                if time_limit_min:
-                    deadline = attempt.started_at + timedelta(minutes=int(time_limit_min) + 30)
-                else:
-                    deadline = attempt.started_at + timedelta(hours=24)
-
-                if now < deadline:
-                    continue
-
-                # Auto-submit this stale attempt
-                try:
-                    score_result = _auto_score_attempt(attempt, db)
-                    attempt.status = AttemptStatus.SUBMITTED
-                    attempt.submitted_at = now
-                    if score_result["score"] is not None:
-                        attempt.score = score_result["score"]
-                        attempt.grade = score_result.get("grade")
-
-                    # Record a proctoring event for audit trail
-                    event = ProctoringEvent(
-                        attempt_id=attempt.id,
-                        event_type="AUTO_SUBMITTED_TIMEOUT",
-                        severity=SeverityEnum.MEDIUM,
-                        detail=f"Attempt auto-submitted after timeout ({time_limit_min or 'no'} min limit + grace period)",
-                        occurred_at=now,
-                    )
-                    db.add(event)
-                    db.add(attempt)
-                    db.commit()
-                    submitted += 1
-                except Exception as sub_err:
-                    logger.warning("Failed to auto-submit stale attempt %s: %s", attempt.id, sub_err)
-                    try:
-                        db.rollback()
-                    except Exception:
-                        pass
+        # SessionLocal is looked up here, at call time, so the CI conftest's patched factory is used.
+        sweep_overdue_attempts(session_factory=SessionLocal)
     except Exception as exc:
         logger.error("Stale attempt cleanup error: %s", exc)
 
-    if submitted:
-        logger.info("Auto-submitted %d stale IN_PROGRESS attempt(s)", submitted)
+
+STALE_ATTEMPT_SWEEP_INITIAL_DELAY_SECONDS = 5
+STALE_ATTEMPT_SWEEP_INTERVAL_SECONDS = 60
 
 
-async def _stale_attempt_cleanup_loop():
-    """Run stale attempt cleanup every 30 minutes."""
+async def _stale_attempt_cleanup_loop(
+    *,
+    initial_delay_seconds: float = STALE_ATTEMPT_SWEEP_INITIAL_DELAY_SECONDS,
+    interval_seconds: float = STALE_ATTEMPT_SWEEP_INTERVAL_SECONDS,
+    sleep=asyncio.sleep,
+) -> None:
+    """Close overdue attempts shortly after startup, then every interval_seconds. A failing sweep never stops it."""
+    await sleep(initial_delay_seconds)
     while True:
-        await asyncio.sleep(30 * 60)
         try:
+            # The global is looked up on every pass (monkeypatchable in tests).
             await asyncio.to_thread(_auto_submit_stale_attempts)
         except Exception as exc:
             logger.error("Stale attempt cleanup loop error: %s", exc)
+        await sleep(interval_seconds)
 
 
 async def _retention_cleanup_loop():

@@ -58,6 +58,7 @@ from ...schemas import (
 from ...api.deps import ensure_exam_owner, ensure_permission, get_current_user, get_db_dep, require_permission, require_role, parse_uuid_param, normalize_utc_datetime
 from ...detection.face_verification import compute_face_signature
 from ...detection.haar_cascade import load_frontal_face_cascade
+from ...services.attempt_lifecycle import CloseOutcome, CloseResult, close_attempt_if_overdue, close_overdue_attempts_for
 from ...services.crypto_utils import encrypt_bytes
 from ...services.notifications import notify_user
 from ...services.pdf_fonts import draw_centred_shaped, draw_wrapped_centred_shaped
@@ -697,6 +698,29 @@ def _ensure_attempt_access(db: Session, attempt: Attempt, current: User):
     ensure_exam_owner(exam, current, detail=_t("not_allowed"), status_code=status.HTTP_403_FORBIDDEN)
 
 
+def _close_attempt_if_overdue_best_effort(db: Session, attempt: Attempt, *, source: str) -> CloseResult | None:
+    """Lazy expiry on read paths: never fails the request; the sweeper retries within a minute."""
+    attempt_id = attempt.id
+    try:
+        return close_attempt_if_overdue(db, attempt, source=source)
+    except Exception:
+        db.rollback()
+        logger.warning("Could not close overdue attempt %s (source=%s)", attempt_id, source, exc_info=True)
+        return None
+
+
+def _close_overdue_attempts_best_effort(db: Session, exam: Exam, current: User, *, source: str) -> None:
+    """Close this user's overdue attempts on this exam before resolve/create apply the attempt rules."""
+    exam_id, user_id = exam.id, current.id   # read before a rollback can expire the ORM objects
+    try:
+        close_overdue_attempts_for(db, exam_id=exam_id, user_id=user_id, source=source)
+    except Exception:
+        db.rollback()
+        logger.warning(
+            "Could not close overdue attempts for exam %s user %s (source=%s)", exam_id, user_id, source, exc_info=True
+        )
+
+
 def _evaluate_answer(question: Question, submitted_answer):
     if not question.correct_answer:
         # No correct answer configured — treat as 0 points (not None) to avoid
@@ -1093,6 +1117,7 @@ def _runtime_settings(exam: Exam | None) -> dict:
 
 def _create_attempt_record(db: Session, exam: Exam, current: User) -> Attempt:
     _enforce_attempt_access(db, exam, current)
+    _close_overdue_attempts_best_effort(db, exam, current, source="create")
     if current.role == RoleEnum.LEARNER:
         existing_attempts = db.scalars(
             select(Attempt)
@@ -1186,6 +1211,7 @@ def resolve_attempt(
     if not exam:
         raise HTTPException(status_code=404, detail=_t("test_not_found"))
     _enforce_attempt_access(db, exam, current)
+    _close_overdue_attempts_best_effort(db, exam, current, source="resolve")
     reusable = db.scalars(
         select(Attempt)
         .where(
@@ -1357,6 +1383,9 @@ def get_attempt(
     if not attempt:
         raise HTTPException(status_code=404, detail=_t("attempt_not_found"))
     _ensure_attempt_access(db, attempt, current)
+    closed = _close_attempt_if_overdue_best_effort(db, attempt, source="get")
+    if closed is not None and closed.outcome in (CloseOutcome.REMOVED, CloseOutcome.GONE):
+        raise HTTPException(status_code=404, detail=_t("attempt_not_found"))
     violation_counts = _violation_counts_by_attempt(db, [attempt.id]).get(str(attempt.id), {})
     return _build_attempt_read(
         attempt,
@@ -1528,12 +1557,16 @@ def submit_attempt(
         raise HTTPException(status_code=400, detail=_t("cannot_submit_current_state"))
     if _attempt_is_paused(db, attempt_pk):
         raise HTTPException(status_code=409, detail=_t("attempt_is_paused"))
-    # Server-side time limit enforcement (same as submit_answer, with 30s grace)
-    time_limit = getattr(attempt.exam, "time_limit", None) if attempt.exam else None
-    if time_limit and attempt.started_at:
-        deadline = attempt.started_at + timedelta(minutes=time_limit)
-        if datetime.now(timezone.utc) > deadline + timedelta(seconds=30):
-            raise HTTPException(status_code=409, detail=_t("time_limit_exceeded"))
+    # Late submit (past the deadline + grace): close at the deadline, scoring only the answers saved in time.
+    # Runs before the identity gate so an overdue attempt always closes. Errors are not swallowed here.
+    closed = close_attempt_if_overdue(db, attempt, source="submit", lock="held")   # row locked above
+    if closed.outcome is CloseOutcome.REMOVED:
+        raise HTTPException(status_code=404, detail=_t("attempt_not_found"))
+    if closed.outcome is CloseOutcome.FINALIZED:
+        db.refresh(attempt)
+        if attempt.score is not None and not closed.pending_manual_review:
+            _notify_attempt_result(db, attempt, result_kind="scored")
+        return _build_attempt_read(attempt, db=db, pending_manual_review=closed.pending_manual_review)
     proctoring_payload = exam_proctoring(attempt.exam) if attempt.exam else None
     exam_requirements = get_proctoring_requirements(proctoring_payload)
     exam_requires_verification = exam_requirements["identity_required"]
