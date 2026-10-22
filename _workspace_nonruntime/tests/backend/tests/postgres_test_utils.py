@@ -68,11 +68,14 @@ def drop_postgres_database(database_url: str) -> None:
     admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT", future=True)
     try:
         with admin_engine.connect() as connection:
+            # Only client sessions: a non-superuser role may not terminate an
+            # autovacuum worker, and DROP DATABASE stops those workers itself.
             connection.execute(
                 text(
                     "SELECT pg_terminate_backend(pid) "
                     "FROM pg_stat_activity "
-                    "WHERE datname = :database_name AND pid <> pg_backend_pid()"
+                    "WHERE datname = :database_name AND pid <> pg_backend_pid() "
+                    "AND backend_type = 'client backend'"
                 ),
                 {"database_name": database_name},
             )
