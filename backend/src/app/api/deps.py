@@ -163,6 +163,19 @@ def canonicalize_permission_rows(rows):
     return list(merged.values())
 
 
+def merge_with_default_permission_rows(rows) -> list[dict]:
+    """Canonical rows plus the default row of every DEFAULT_PERMISSION_ROWS feature they lack.
+
+    A stored row always wins, including an explicit false. Stored order is kept and
+    missing defaults are appended in default order, so a feature added in a later
+    release (e.g. 'proctoring.admin', 2026-03-22) works on a config saved before it.
+    """
+    merged = canonicalize_permission_rows(rows)
+    present = {row["feature"] for row in merged}
+    merged.extend(dict(row) for row in DEFAULT_PERMISSION_ROWS if row["feature"] not in present)
+    return merged
+
+
 def load_permission_rows(db: Session):
     scalar = getattr(db, "scalar", None)
     allow_defaults = permission_defaults_enabled()
@@ -199,6 +212,7 @@ def load_permission_rows(db: Session):
             _write_permission_rows_cache(cache_key, rows, now=now)
             return _clone_permission_rows(rows)
         _permissions_config_unavailable()
+    rows = merge_with_default_permission_rows(rows)
     _write_permission_rows_cache(cache_key, rows, now=now)
     return _clone_permission_rows(rows)
 

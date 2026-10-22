@@ -163,6 +163,7 @@
   "invalid_json_permissions": "Invalid JSON for permissions_config",
   "permissions_must_be_list": "permissions_config must be a list",
   "permissions_row_feature": "Each permissions_config row must include a feature",
+  "permissions_config_too_large": "permissions_config is too large to store",
   "invalid_json_integrations": "Invalid JSON for integrations_config",
   "integrations_must_be_object": "integrations_config must be an object",
   "setting_not_found": "Setting not found",
