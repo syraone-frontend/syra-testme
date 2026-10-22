@@ -21,6 +21,7 @@ import src.app.api.routes.precheck as precheck_routes
 import src.app.detection.face_verification as face_verification
 import src.app.main as app_main
 import src.app.modules.attempts.routes_public as attempts_impl
+from src.app.core.config import get_settings
 from src.app.core.i18n import _load_messages, translate
 from src.app.core.security import create_access_token
 from src.app.detection import haar_cascade
@@ -328,6 +329,21 @@ def test_learner_self_verify_kept_as_test_hook_when_bypass_is_on(client, db, lea
 
     assert response.status_code == 200
     assert response.json()["identity_verified"] is True
+
+
+def test_learner_cannot_self_verify_on_production_like_stack_even_with_bypass_flag(client, db, learner_headers, identity_attempt, stub_identity_photo, monkeypatch):
+    # The gate must read the EFFECTIVE flag: a production-like stack ignores PRECHECK_ALLOW_TEST_BYPASS=true.
+    settings = get_settings()
+    assert settings is attempts_impl.settings
+    monkeypatch.setattr(settings, "PRECHECK_ALLOW_TEST_BYPASS", True)
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    assert settings.PRECHECK_ALLOW_TEST_BYPASS is True and settings.precheck_test_bypass_enabled is False
+
+    response = _verify_identity(client, learner_headers, identity_attempt.id)
+
+    assert response.status_code == 403
+    attempt = _reload(db, identity_attempt)
+    assert attempt.identity_verified is False and attempt.precheck_passed_at is None
 
 
 def test_exam_owner_can_verify_identity_with_bypass_off(client, db, admin_headers, identity_attempt, stub_identity_photo, monkeypatch):
