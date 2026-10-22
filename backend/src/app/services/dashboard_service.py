@@ -18,6 +18,7 @@ from ..models import (
     SeverityEnum,
     User,
 )
+from ..modules.users.service import visible_users_clause
 from ..schemas import (
     DashboardFlaggedAttemptRead,
     DashboardRead,
@@ -204,14 +205,7 @@ def _build_privileged_dashboard(*, db: Session, current, now: datetime) -> Dashb
     role_distribution: list[DashboardSeriesPointRead] = []
 
     if current.role in {RoleEnum.ADMIN, RoleEnum.INSTRUCTOR}:
-        # Scope user counts to users who have attempted the admin's exams
-        own_exam_users = (
-            select(User.id)
-            .join(Attempt, Attempt.user_id == User.id)
-            .join(Exam, Attempt.exam_id == Exam.id)
-            .where(exam_scope)
-        ).correlate(None)
-        scoped_user_filter = or_(User.id == current.id, User.id.in_(own_exam_users))
+        scoped_user_filter = visible_users_clause(current)
         role_rows = db.execute(
             select(User.role, func.count(User.id))
             .where(scoped_user_filter)

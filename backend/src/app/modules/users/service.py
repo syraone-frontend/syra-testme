@@ -32,6 +32,24 @@ _user_list_cache: TimedSingleFlightCache[dict] = TimedSingleFlightCache(ttl_seco
 _learners_cache: TimedSingleFlightCache[list[UserRead]] = TimedSingleFlightCache(ttl_seconds=15.0)
 
 
+def _visible_users_clause_for_id(actor_id):
+    actor_exam_ids = select(Exam.id).where(Exam.created_by_id == actor_id)
+    return or_(
+        User.id == actor_id,
+        User.created_by_id == actor_id,
+        User.id.in_(select(Attempt.user_id).where(Attempt.exam_id.in_(actor_exam_ids))),
+        User.id.in_(select(Schedule.user_id).where(Schedule.exam_id.in_(actor_exam_ids))),
+    )
+
+
+def visible_users_clause(actor):
+    """Users an admin/instructor may see: self, created by them, attempted or scheduled on their exams.
+
+    Single source of truth for "my users", shared by the Users page and the dashboard counts.
+    """
+    return _visible_users_clause_for_id(actor.id)
+
+
 class UserService:
     def __init__(self, repository: UserRepository):
         self.repository = repository
@@ -74,19 +92,7 @@ class UserService:
                 )
             )
             if actor_id:
-                actor_exam_ids = select(Exam.id).where(Exam.created_by_id == actor_id)
-                query = query.where(
-                    or_(
-                        User.id == actor_id,
-                        User.created_by_id == actor_id,
-                        User.id.in_(
-                            select(Attempt.user_id).where(Attempt.exam_id.in_(actor_exam_ids))
-                        ),
-                        User.id.in_(
-                            select(Schedule.user_id).where(Schedule.exam_id.in_(actor_exam_ids))
-                        ),
-                    )
-                )
+                query = query.where(_visible_users_clause_for_id(actor_id))
             if role:
                 try:
                     query = query.where(User.role == RoleEnum(role))
