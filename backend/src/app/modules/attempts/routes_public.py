@@ -56,6 +56,7 @@ from ...schemas import (
 )
 from ...api.deps import ensure_exam_owner, ensure_permission, get_current_user, get_db_dep, require_permission, require_role, parse_uuid_param, normalize_utc_datetime
 from ...detection.face_verification import compute_face_signature
+from ...detection.haar_cascade import load_frontal_face_cascade
 from ...services.crypto_utils import encrypt_bytes
 from ...services.notifications import notify_user
 from ...services.pdf_fonts import draw_centred_shaped, draw_wrapped_centred_shaped
@@ -1055,8 +1056,12 @@ def _calculate_attempt_review_progress(attempt: Attempt, db: Session) -> dict:
 
 
 def _face_present(image_bytes: bytes) -> bool:
-    np_arr = np.frombuffer(image_bytes, np.uint8)
-    frame = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+    if not image_bytes:
+        return False
+    try:
+        frame = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return False
     if frame is None:
         return False
     mp = _get_mediapipe()
@@ -1070,9 +1075,8 @@ def _face_present(image_bytes: bytes) -> bool:
             pass
     # Fallback when mediapipe is unavailable (e.g. lightweight CI/dev environments).
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    classifier = cv2.CascadeClassifier(cascade_path)
-    if classifier.empty():
+    classifier = load_frontal_face_cascade().classifier
+    if classifier is None:
         return settings.precheck_test_bypass_enabled
     try:
         faces = classifier.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(40, 40))

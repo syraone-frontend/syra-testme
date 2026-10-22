@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 
 from .api.router import router as api_router
 from .api.routes import media
+from .api.routes import precheck as precheck_routes
 from .core.config import get_settings
 from .core.environment import startup_safety_warnings
 from .core.logging import setup_logging
@@ -411,6 +412,22 @@ def _log_startup_safety() -> None:
         logger.exception("Could not evaluate the startup safety checks")
 
 
+def _log_identity_face_detector_status() -> None:
+    """Say once per worker whether identity checks can run (the cascade is vendored). Never raises."""
+    try:
+        source = precheck_routes.face_detector_source()
+    except Exception:
+        logger.exception("Could not determine the identity check face detector status")
+        return
+    if source is None:
+        logger.error(
+            "Identity check face detector is NOT loaded (haarcascade_frontalface_default.xml missing or unreadable); "
+            "POST /api/precheck answers 503 for identity-required tests until this is fixed."
+        )
+    else:
+        logger.info("Identity check face detector loaded from %s", source)
+
+
 def _run_startup_initialization(*, is_test_env: bool) -> None:
     _assert_required_api_routes()
     if is_test_env:
@@ -427,9 +444,11 @@ def _run_startup_initialization_once_per_container(*, is_test_env: bool) -> None
     """Serialize startup init so gunicorn workers do not race migrations.
 
     The safety lines are logged first, on every boot: the marker below survives container restarts and VM
-    reboots, and an ignored test-only switch must still be reported then.
+    reboots, and an ignored test-only switch must still be reported then. The identity face-detector status
+    is logged here too, for the same reason: one line per worker on every boot.
     """
     _log_startup_safety()
+    _log_identity_face_detector_status()
     marker_path = Path(os.getenv("SYRA_STARTUP_INIT_MARKER", "/tmp/syra-startup-init.done"))
     lock_path = Path(os.getenv("SYRA_STARTUP_INIT_LOCK", "/tmp/syra-startup-init.lock"))
 

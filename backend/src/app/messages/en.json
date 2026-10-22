@@ -143,6 +143,7 @@
   "missing_images": "Missing images",
   "invalid_image_data": "Invalid image data",
   "unable_read_images": "Unable to read images",
+  "identity_check_unavailable": "We could not complete the identity check right now. Please try again in a few minutes. If it keeps failing, contact your test administrator.",
   "questions_must_be_list": "Questions must be a list",
   "add_at_least_one_q": "Add at least one question",
   "survey_id_mismatch": "survey_id does not match the target survey",

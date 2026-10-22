@@ -138,6 +138,7 @@
   "missing_images": "صور مفقودة",
   "invalid_image_data": "بيانات الصورة غير صالحة",
   "unable_read_images": "تعذرت قراءة الصور",
+  "identity_check_unavailable": "تعذّر إكمال التحقق من الهوية الآن. يُرجى المحاولة مرة أخرى بعد بضع دقائق، وإذا استمرت المشكلة فتواصل مع مسؤول الاختبار.",
   "questions_must_be_list": "يجب أن تكون الأسئلة قائمة",
   "add_at_least_one_q": "أضف سؤالاً واحداً على الأقل",
   "survey_id_mismatch": "survey_id لا يتطابق مع الاستبيان المستهدف",

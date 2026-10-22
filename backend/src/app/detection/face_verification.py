@@ -13,13 +13,15 @@ from typing import Optional
 import cv2
 import numpy as np
 
+from .haar_cascade import load_frontal_face_cascade
+
 logger = logging.getLogger(__name__)
 
 _deepface_model_name = os.environ.get("DEEPFACE_MODEL", "Facenet512")
 _deepface_warned = False
 _DeepFace = None
 _deepface_checked = False
-_HAAR_FACE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+_HAAR_FACE = load_frontal_face_cascade().classifier  # None -> _embedding_via_haar returns None
 
 # 40 stable landmark indices covering all facial regions
 _LANDMARK_INDICES = [
@@ -164,6 +166,8 @@ def _embedding_via_tasks_api(frame_bgr: np.ndarray) -> Optional[list[float]]:
 
 def _embedding_via_haar(frame_bgr: np.ndarray) -> Optional[list[float]]:
     """Last-resort grayscale face crop embedding used when richer models are unavailable."""
+    if _HAAR_FACE is None:
+        return None
     try:
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
         faces = _HAAR_FACE.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(24, 24))

@@ -1,5 +1,6 @@
 import base64
 import logging
+import math
 import os
 import re
 from datetime import datetime, timezone
@@ -9,7 +10,7 @@ import threading
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi import APIRouter, Depends, HTTPException, Body, Request
 from sqlalchemy.orm import Session
 
 from ...api.deps import get_current_user, get_db_dep, parse_uuid_param
@@ -17,6 +18,7 @@ from ...core.config import get_settings
 from ...core.i18n import translate as _t
 from ...models import Attempt, RoleEnum
 from ...detection.face_verification import compute_face_signature, compute_face_signature_detected, cosine_distance, compute_landmark_signature
+from ...detection.haar_cascade import FaceDetectorUnavailable, load_frontal_face_cascade
 from ...services.normalized_relations import exam_proctoring
 from ...services.crypto_utils import encrypt_bytes
 from ...services.supabase_storage import upload_bytes as upload_bytes_to_supabase
@@ -48,7 +50,8 @@ def _convert_arabic_numerals(text: str) -> str:
     return text.translate(_ARABIC_NUMERAL_TABLE)
 
 
-_HAAR_FACE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+# Vendored cascade (OpenCV 5 wheels ship none); None when nothing loadable -> identity checks answer 503.
+_HAAR_FACE, _HAAR_FACE_SOURCE = load_frontal_face_cascade()
 _TESSERACT_CONFIGURED = False
 _TESSERACT_LOCK = threading.Lock()  # pytesseract is not thread-safe
 _EASYOCR_READER = None
@@ -59,6 +62,38 @@ def _decode_b64(data_url: str) -> bytes:
     if "," in data_url:
         data_url = data_url.split(",", 1)[1]
     return base64.b64decode(data_url)
+
+
+def _decode_image(data: bytes) -> np.ndarray | None:
+    """Decode image bytes to BGR; None for empty, truncated or non-image input (never raises)."""
+    if not data:
+        return None
+    try:
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return None
+    if img is None or img.size == 0:
+        return None
+    return img
+
+
+def _cfg_float(config: dict | None, key: str, default: float) -> float:
+    """Numeric proctoring setting; null, non-numeric or non-finite values fall back to the default."""
+    raw = (config or {}).get(key)
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return default
+    return value if math.isfinite(value) else default
+
+
+def face_detector_source() -> Path | None:
+    """File the identity-check face detector was loaded from; None when it is not usable."""
+    if _HAAR_FACE is None or _HAAR_FACE.empty():
+        return None
+    return _HAAR_FACE_SOURCE
 
 
 def _brightness_score(img_bgr: np.ndarray) -> float:
@@ -168,8 +203,15 @@ def _easyocr_text(img_bgr: np.ndarray, prior_error: str | None = None) -> dict:
 
 
 def _largest_face_box(img_bgr: np.ndarray) -> tuple[int, int, int, int] | None:
+    detector = _HAAR_FACE
+    if detector is None or detector.empty():
+        # Never report "no face" here: that would fail the learner with FACE_MATCH_FAILED.
+        raise FaceDetectorUnavailable("Haar frontal-face cascade is not loaded")
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
-    faces = _HAAR_FACE.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(24, 24))
+    try:
+        faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(24, 24))
+    except cv2.error as exc:
+        raise FaceDetectorUnavailable(f"Haar detectMultiScale failed: {exc}") from exc
     if len(faces) == 0:
         return None
     x, y, w, h = max(faces, key=lambda f: int(f[2]) * int(f[3]))
@@ -390,13 +432,14 @@ async def precheck(
     payload: dict = Body(...),
     db: Session = Depends(get_db_dep),
     current=Depends(get_current_user),
+    request: Request = None,  # injected by FastAPI (Accept-Language for _t); None when tests call the handler
 ):
-    attempt_pk = parse_uuid_param(attempt_id, detail=_t("attempt_not_found"))
+    attempt_pk = parse_uuid_param(attempt_id, detail=_t("attempt_not_found", request))
     attempt = db.get(Attempt, attempt_pk)
     if not attempt:
-        raise HTTPException(status_code=404, detail=_t("attempt_not_found"))
+        raise HTTPException(status_code=404, detail=_t("attempt_not_found", request))
     if current.role == RoleEnum.LEARNER and attempt.user_id != current.id:
-        raise HTTPException(status_code=403, detail=_t("not_allowed"))
+        raise HTTPException(status_code=403, detail=_t("not_allowed", request))
 
     nested_payload = payload.get("data") if isinstance(payload.get("data"), dict) else {}
 
@@ -428,7 +471,7 @@ async def precheck(
 
     proctoring_payload = exam_proctoring(attempt.exam) if attempt and attempt.exam else {}
     requirements = get_proctoring_requirements(proctoring_payload)
-    lighting_min = float((proctoring_payload or {}).get("lighting_min_score", 0.35))
+    lighting_min = _cfg_float(proctoring_payload, "lighting_min_score", 0.35)
 
     test_pass = _payload_flag("test_pass", default=False)
     if test_pass and (not requirements["identity_required"] or ALLOW_TEST_BYPASS):
@@ -511,151 +554,158 @@ async def precheck(
         selfie_b64 = _payload_value("selfie_b64")
         id_b64 = _payload_value("id_b64")
         if not selfie_b64 or not id_b64:
-            raise HTTPException(status_code=400, detail=_t("missing_images"))
+            raise HTTPException(status_code=400, detail=_t("missing_images", request))
 
         try:
             selfie_bytes = _decode_b64(selfie_b64)
             id_bytes = _decode_b64(id_b64)
         except Exception:
-            raise HTTPException(status_code=400, detail=_t("invalid_image_data"))
+            raise HTTPException(status_code=400, detail=_t("invalid_image_data", request))
 
-        selfie_img = cv2.imdecode(np.frombuffer(selfie_bytes, np.uint8), cv2.IMREAD_COLOR)
-        id_img = cv2.imdecode(np.frombuffer(id_bytes, np.uint8), cv2.IMREAD_COLOR)
+        selfie_img = _decode_image(selfie_bytes)
+        id_img = _decode_image(id_bytes)
         if selfie_img is None or id_img is None:
-            raise HTTPException(status_code=400, detail=_t("unable_read_images"))
+            raise HTTPException(status_code=400, detail=_t("unable_read_images", request))
 
-        lighting_score = _brightness_score(selfie_img)
-        lighting_ok = lighting_score >= lighting_min
+        try:
+            lighting_score = _brightness_score(selfie_img)
+            lighting_ok = lighting_score >= lighting_min
 
-        # For the selfie: run DeepFace with detection so it aligns the face properly.
-        selfie_vec, selfie_sig_mode = _compute_signature_with_fallback(selfie_img, use_detection=True)
-        # Preserve original selfie embedding for live proctoring face verification
-        selfie_baseline = selfie_vec
-        # For the ID card: pre-crop the face region with Haar first so DeepFace
-        # works on just the face, not the whole card (pyramids, text, background).
-        # If Haar can't find a face on the card, fall back to full-image detection.
-        id_crop = _extract_face_crop(id_img)
-        id_target = id_crop if id_crop is not None else id_img
-        if id_crop is not None:
-            # Haar found the face — pass the crop directly (skip internal detection)
-            id_vec, id_sig_mode = _compute_signature_with_fallback(id_crop, use_detection=False)
-        else:
-            # Let DeepFace try to find the face itself
-            id_vec, id_sig_mode = _compute_signature_with_fallback(id_img, use_detection=True)
-
-        # When embedding methods differ (e.g. DeepFace 512-D vs MediaPipe 120-D),
-        # vectors cannot be compared.  Re-compute both with a consistent method.
-        if (selfie_vec is not None and id_vec is not None
-                and len(selfie_vec) != len(id_vec)):
-            logger.info(
-                "Embedding dimension mismatch: selfie=%s (%d-D) vs id=%s (%d-D) — retrying with consistent method",
-                selfie_sig_mode, len(selfie_vec), id_sig_mode, len(id_vec),
-            )
-            selfie_lm = compute_landmark_signature(selfie_img)
-            id_lm = compute_landmark_signature(id_target)
-            if selfie_lm is not None and id_lm is not None:
-                selfie_vec, selfie_sig_mode = selfie_lm, "mediapipe"
-                id_vec, id_sig_mode = id_lm, "mediapipe"
+            # For the selfie: run DeepFace with detection so it aligns the face properly.
+            selfie_vec, selfie_sig_mode = _compute_signature_with_fallback(selfie_img, use_detection=True)
+            # Preserve original selfie embedding for live proctoring face verification
+            selfie_baseline = selfie_vec
+            # For the ID card: pre-crop the face region with Haar first so DeepFace
+            # works on just the face, not the whole card (pyramids, text, background).
+            # If Haar can't find a face on the card, fall back to full-image detection.
+            id_crop = _extract_face_crop(id_img)
+            id_target = id_crop if id_crop is not None else id_img
+            if id_crop is not None:
+                # Haar found the face — pass the crop directly (skip internal detection)
+                id_vec, id_sig_mode = _compute_signature_with_fallback(id_crop, use_detection=False)
             else:
-                selfie_hr = _fallback_face_signature(selfie_img)
-                id_hr = _fallback_face_signature(id_target)
-                if selfie_hr is not None and id_hr is not None:
-                    selfie_vec, selfie_sig_mode = selfie_hr, "haar"
-                    id_vec, id_sig_mode = id_hr, "haar"
+                # Let DeepFace try to find the face itself
+                id_vec, id_sig_mode = _compute_signature_with_fallback(id_img, use_detection=True)
 
-        match_score = 1.0
-        face_match = False
-        # ID-vs-selfie threshold: real-world same-person distances range from
-        # 0.25 (studio photos) to 0.55 (dim webcam vs old printed ID card).
-        # Different-person pairs typically land at 0.8–1.0.  A threshold of
-        # 0.58 accepts genuine same-person variance from low-quality webcam
-        # captures while still rejecting different people comfortably.
-        raw_threshold = float((proctoring_payload or {}).get("face_verify_id_threshold", 0.58))
-        if selfie_sig_mode == id_sig_mode == "mediapipe":
-            threshold = min(raw_threshold, 0.30)
-        elif selfie_sig_mode == id_sig_mode == "haar":
-            threshold = max(raw_threshold, 0.55)
-        else:
-            # DeepFace 512-D: use the configured threshold directly.
-            # Real-world same-person: 0.25–0.55, different-person: 0.8–1.0.
-            threshold = raw_threshold
-        if selfie_vec is not None and id_vec is not None and len(selfie_vec) == len(id_vec):
-            match_score = cosine_distance(np.array(selfie_vec, dtype=np.float32), np.array(id_vec, dtype=np.float32))
-            face_match = match_score <= threshold
-        elif selfie_vec is None or id_vec is None:
-            logger.warning(
-                "Face embedding extraction failed for attempt %s: selfie=%s id=%s",
-                attempt_id, selfie_sig_mode, id_sig_mode,
-            )
+            # When embedding methods differ (e.g. DeepFace 512-D vs MediaPipe 120-D),
+            # vectors cannot be compared.  Re-compute both with a consistent method.
+            if (selfie_vec is not None and id_vec is not None
+                    and len(selfie_vec) != len(id_vec)):
+                logger.info(
+                    "Embedding dimension mismatch: selfie=%s (%d-D) vs id=%s (%d-D) — retrying with consistent method",
+                    selfie_sig_mode, len(selfie_vec), id_sig_mode, len(id_vec),
+                )
+                selfie_lm = compute_landmark_signature(selfie_img)
+                id_lm = compute_landmark_signature(id_target)
+                if selfie_lm is not None and id_lm is not None:
+                    selfie_vec, selfie_sig_mode = selfie_lm, "mediapipe"
+                    id_vec, id_sig_mode = id_lm, "mediapipe"
+                else:
+                    selfie_hr = _fallback_face_signature(selfie_img)
+                    id_hr = _fallback_face_signature(id_target)
+                    if selfie_hr is not None and id_hr is not None:
+                        selfie_vec, selfie_sig_mode = selfie_hr, "haar"
+                        id_vec, id_sig_mode = id_hr, "haar"
 
-        ocr_text = _tesseract_text(id_img)
-        ocr_candidates = _extract_id_candidates(ocr_text)
-        ocr_available = bool(ocr_text.get("available"))
-        id_evidence_ok = manual_valid or len(ocr_candidates) > 0
+            match_score = 1.0
+            face_match = False
+            # ID-vs-selfie threshold: real-world same-person distances range from
+            # 0.25 (studio photos) to 0.55 (dim webcam vs old printed ID card).
+            # Different-person pairs typically land at 0.8–1.0.  A threshold of
+            # 0.58 accepts genuine same-person variance from low-quality webcam
+            # captures while still rejecting different people comfortably.
+            raw_threshold = _cfg_float(proctoring_payload, "face_verify_id_threshold", 0.58)
+            if selfie_sig_mode == id_sig_mode == "mediapipe":
+                threshold = min(raw_threshold, 0.30)
+            elif selfie_sig_mode == id_sig_mode == "haar":
+                threshold = max(raw_threshold, 0.55)
+            else:
+                # DeepFace 512-D: use the configured threshold directly.
+                # Real-world same-person: 0.25–0.55, different-person: 0.8–1.0.
+                threshold = raw_threshold
+            if selfie_vec is not None and id_vec is not None and len(selfie_vec) == len(id_vec):
+                match_score = cosine_distance(np.array(selfie_vec, dtype=np.float32), np.array(id_vec, dtype=np.float32))
+                face_match = match_score <= threshold
+            elif selfie_vec is None or id_vec is None:
+                logger.warning(
+                    "Face embedding extraction failed for attempt %s: selfie=%s id=%s",
+                    attempt_id, selfie_sig_mode, id_sig_mode,
+                )
 
-        # Smart identity matching: compare OCR output against user's student ID and name
-        user = current
-        ocr_raw = (ocr_text or {}).get("raw", "")
-        id_match = _match_user_id_in_ocr(user.user_id, ocr_candidates, ocr_raw)
-        name_match = _match_user_name_in_ocr(user.name, ocr_raw)
-        identity_verified = id_match["matched"] or name_match["matched"]
-        # If smart matching found the student, count that as valid ID evidence
-        if identity_verified:
-            id_evidence_ok = True
+            ocr_text = _tesseract_text(id_img)
+            ocr_candidates = _extract_id_candidates(ocr_text)
+            ocr_available = bool(ocr_text.get("available"))
+            id_evidence_ok = manual_valid or len(ocr_candidates) > 0
 
-        image_similarity = _image_similarity_score(selfie_img, id_img)
-        similarity_threshold = float((proctoring_payload or {}).get("id_selfie_similarity_threshold", 0.94))
-        id_too_similar = image_similarity >= similarity_threshold
+            # Smart identity matching: compare OCR output against user's student ID and name
+            user = current
+            ocr_raw = (ocr_text or {}).get("raw", "")
+            id_match = _match_user_id_in_ocr(user.user_id, ocr_candidates, ocr_raw)
+            name_match = _match_user_name_in_ocr(user.name, ocr_raw)
+            identity_verified = id_match["matched"] or name_match["matched"]
+            # If smart matching found the student, count that as valid ID evidence
+            if identity_verified:
+                id_evidence_ok = True
 
-        id_face_box = _largest_face_box(id_img)
-        if id_face_box is not None:
-            _, _, fw, fh = id_face_box
-            id_face_ratio = float((fw * fh) / max(1, id_img.shape[0] * id_img.shape[1]))
-        max_face_ratio = float((proctoring_payload or {}).get("id_face_max_area_ratio", 0.22))
-        id_looks_like_selfie = id_face_ratio >= max_face_ratio
-        id_has_document_outline = _has_document_outline(id_img)
+            image_similarity = _image_similarity_score(selfie_img, id_img)
+            similarity_threshold = _cfg_float(proctoring_payload, "id_selfie_similarity_threshold", 0.94)
+            id_too_similar = image_similarity >= similarity_threshold
 
-        strict_doc_checks = bool((proctoring_payload or {}).get("strict_id_document_checks", False))
-        require_id_text = bool((proctoring_payload or {}).get("id_text_required", True))
+            id_face_box = _largest_face_box(id_img)
+            if id_face_box is not None:
+                _, _, fw, fh = id_face_box
+                id_face_ratio = float((fw * fh) / max(1, id_img.shape[0] * id_img.shape[1]))
+            max_face_ratio = _cfg_float(proctoring_payload, "id_face_max_area_ratio", 0.22)
+            id_looks_like_selfie = id_face_ratio >= max_face_ratio
+            id_has_document_outline = _has_document_outline(id_img)
 
-        if requirements["lighting_required"] and not lighting_ok:
-            failure_reasons.append("LOW_LIGHTING")
-        if not face_match:
-            failure_reasons.append("FACE_MATCH_FAILED")
-        if require_id_text and not id_evidence_ok:
-            failure_reasons.append("ID_TEXT_MISSING_OR_INVALID")
-        if require_id_text and not ocr_available and not manual_valid:
-            failure_reasons.append("OCR_UNAVAILABLE_AND_MANUAL_ID_REQUIRED")
-        # Basic anti-fraud checks always run when identity is required:
-        # reject if the "ID" image is just another selfie or the same photo.
-        if id_too_similar:
-            failure_reasons.append("ID_IMAGE_TOO_SIMILAR_TO_SELFIE")
-        if id_looks_like_selfie:
-            failure_reasons.append("ID_CAPTURE_LOOKS_LIKE_SELFIE")
-        if strict_doc_checks and not id_has_document_outline:
-            failure_reasons.append("ID_DOCUMENT_NOT_DETECTED")
-        # Strict mode: require OCR text to match the user's registered identity
-        require_identity_match = bool((proctoring_payload or {}).get("require_identity_match", False))
-        if require_identity_match and not identity_verified:
-            failure_reasons.append("IDENTITY_NOT_MATCHED")
+            strict_doc_checks = bool((proctoring_payload or {}).get("strict_id_document_checks", False))
+            require_id_text = bool((proctoring_payload or {}).get("id_text_required", True))
 
-        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        selfie_filename = f"{attempt_id}_selfie_{ts}.bin"
-        id_filename = f"{attempt_id}_id_{ts}.bin"
-        selfie_bytes = encrypt_bytes(cv2.imencode(".jpg", selfie_img)[1].tobytes())
-        id_bytes = encrypt_bytes(cv2.imencode(".jpg", id_img)[1].tobytes())
-        if settings.MEDIA_STORAGE_PROVIDER == "supabase":
-            stored_selfie = await upload_bytes_to_supabase("identity", selfie_filename, selfie_bytes, content_type="application/octet-stream")
-            stored_id = await upload_bytes_to_supabase("identity", id_filename, id_bytes, content_type="application/octet-stream")
-            attempt.selfie_path = str(stored_selfie.get("path") or selfie_filename)
-            attempt.id_doc_path = str(stored_id.get("path") or id_filename)
-        else:
-            selfie_path = EVIDENCE_DIR / selfie_filename
-            id_path = EVIDENCE_DIR / id_filename
-            selfie_path.write_bytes(selfie_bytes)
-            id_path.write_bytes(id_bytes)
-            attempt.selfie_path = str(selfie_path)
-            attempt.id_doc_path = str(id_path)
+            if requirements["lighting_required"] and not lighting_ok:
+                failure_reasons.append("LOW_LIGHTING")
+            if not face_match:
+                failure_reasons.append("FACE_MATCH_FAILED")
+            if require_id_text and not id_evidence_ok:
+                failure_reasons.append("ID_TEXT_MISSING_OR_INVALID")
+            if require_id_text and not ocr_available and not manual_valid:
+                failure_reasons.append("OCR_UNAVAILABLE_AND_MANUAL_ID_REQUIRED")
+            # Basic anti-fraud checks always run when identity is required:
+            # reject if the "ID" image is just another selfie or the same photo.
+            if id_too_similar:
+                failure_reasons.append("ID_IMAGE_TOO_SIMILAR_TO_SELFIE")
+            if id_looks_like_selfie:
+                failure_reasons.append("ID_CAPTURE_LOOKS_LIKE_SELFIE")
+            if strict_doc_checks and not id_has_document_outline:
+                failure_reasons.append("ID_DOCUMENT_NOT_DETECTED")
+            # Strict mode: require OCR text to match the user's registered identity
+            require_identity_match = bool((proctoring_payload or {}).get("require_identity_match", False))
+            if require_identity_match and not identity_verified:
+                failure_reasons.append("IDENTITY_NOT_MATCHED")
+
+            ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            selfie_filename = f"{attempt_id}_selfie_{ts}.bin"
+            id_filename = f"{attempt_id}_id_{ts}.bin"
+            selfie_bytes = encrypt_bytes(cv2.imencode(".jpg", selfie_img)[1].tobytes())
+            id_bytes = encrypt_bytes(cv2.imencode(".jpg", id_img)[1].tobytes())
+            if settings.MEDIA_STORAGE_PROVIDER == "supabase":
+                stored_selfie = await upload_bytes_to_supabase("identity", selfie_filename, selfie_bytes, content_type="application/octet-stream")
+                stored_id = await upload_bytes_to_supabase("identity", id_filename, id_bytes, content_type="application/octet-stream")
+                attempt.selfie_path = str(stored_selfie.get("path") or selfie_filename)
+                attempt.id_doc_path = str(stored_id.get("path") or id_filename)
+            else:
+                selfie_path = EVIDENCE_DIR / selfie_filename
+                id_path = EVIDENCE_DIR / id_filename
+                selfie_path.write_bytes(selfie_bytes)
+                id_path.write_bytes(id_bytes)
+                attempt.selfie_path = str(selfie_path)
+                attempt.id_doc_path = str(id_path)
+        except HTTPException:
+            raise
+        except Exception:
+            # Detector missing, OpenCV/OCR crash, evidence storage down, ...: not the learner's fault.
+            logger.exception("Identity check could not run for attempt %s (user %s)", attempt_id, current.id)
+            raise HTTPException(status_code=503, detail=_t("identity_check_unavailable", request))
         attempt.id_text = _build_id_text_payload(
             ocr_text=ocr_text,
             ocr_candidates=ocr_candidates,
