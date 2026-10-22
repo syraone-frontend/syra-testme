@@ -1,5 +1,6 @@
 """Attempt lifecycle: deadlines, the stale-attempt sweeper and lazy closing of overdue attempts."""
 import asyncio
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -9,7 +10,11 @@ from sqlalchemy import func, select
 
 import src.app.main as app_main
 import src.app.modules.attempts.routes_public as attempts_routes
-from src.app.models import Attempt, AttemptStatus, ProctoringEvent, Question, RoleEnum, Schedule
+import src.app.api.routes.precheck as precheck_routes
+from src.app.models import (
+    Attempt, AttemptAnswer, AttemptStatus, AuditLog, Exam, ProctoringEvent, Question, RoleEnum, Schedule,
+    SeverityEnum,
+)
 from src.app.schemas import AttemptAnswerBase
 import src.app.services.attempt_lifecycle as lifecycle
 
@@ -137,8 +142,10 @@ def _answer(client, learner_headers, attempt_id, question_id, answer="B"):
 @pytest.fixture()
 def timed_attempt(client, admin_headers, learner_headers, learner_user, db):
     """A 1-minute, 2-question exam assigned to the learner, with a resolved IN_PROGRESS attempt."""
-    def _make(*, max_attempts=1, time_limit=1):
-        exam_id, question_ids = _exam(client, admin_headers, time_limit=time_limit, max_attempts=max_attempts)
+    def _make(*, max_attempts=1, time_limit=1, proctoring=None):
+        exam_id, question_ids = _exam(
+            client, admin_headers, time_limit=time_limit, max_attempts=max_attempts, proctoring=proctoring
+        )
         _assign(client, admin_headers, exam_id, learner_user.id, db)
         attempt_id = _resolve(client, learner_headers, exam_id)
         return exam_id, question_ids, attempt_id
@@ -522,3 +529,295 @@ def test_create_endpoint_closes_overdue_attempt_before_creating(
     finally:
         session.close()
     assert in_progress == 1
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# E. C1b: never-verified, empty attempts on identity tests are removed at timeout (not scored 0 %)
+# ---------------------------------------------------------------------------------------------------------------------
+
+IDENTITY_EXAM = {"identity_required": True}
+NO_LONGER_ACTIVE = "This attempt is no longer active. Please start the test again."
+
+
+def _removal_logs(session_factory, attempt_id):
+    session = session_factory()
+    try:
+        return session.scalars(
+            select(AuditLog).where(
+                AuditLog.action == lifecycle.AUDIT_ACTION_UNVERIFIED_TIMEOUT_REMOVED,
+                AuditLog.resource_id == str(attempt_id),
+            )
+        ).all()
+    finally:
+        session.close()
+
+
+def _assert_removed(session_factory, attempt_id, *, exam_id, learner_id, source, started):
+    assert _load(session_factory, attempt_id) is None
+    session = session_factory()
+    try:
+        assert session.scalar(
+            select(func.count()).select_from(AttemptAnswer).where(AttemptAnswer.attempt_id == attempt_id)
+        ) == 0
+        assert session.scalar(
+            select(func.count()).select_from(ProctoringEvent).where(ProctoringEvent.attempt_id == attempt_id)
+        ) == 0
+    finally:
+        session.close()
+    logs = _removal_logs(session_factory, attempt_id)
+    assert len(logs) == 1
+    log = logs[0]
+    assert log.action == "ATTEMPT_REMOVED_UNVERIFIED_TIMEOUT"
+    assert log.resource_type == "attempt"
+    assert log.resource_id == str(attempt_id)
+    assert log.user_id is None
+    detail = json.loads(log.detail)
+    assert detail["exam_id"] == str(exam_id)
+    assert detail["user_id"] == str(learner_id)
+    assert detail["source"] == source
+    assert _parse(detail["deadline"]) == started + timedelta(seconds=60)
+
+
+def _set_identity(session_factory, attempt_id, *, verified, passed_at):
+    session = session_factory()
+    try:
+        attempt = session.get(Attempt, attempt_id)
+        attempt.id_verified = verified
+        attempt.identity_verified = verified
+        attempt.precheck_passed_at = passed_at
+        session.add(attempt)
+        session.commit()
+    finally:
+        session.close()
+
+
+@pytest.fixture()
+def overdue_unverified_identity_attempt(timed_attempt, session_factory):
+    """Identity-required 1-minute test (max_attempts=1), resolved, never verified, nothing saved, 120 s old."""
+    exam_id, question_ids, attempt_id = timed_attempt(max_attempts=1, proctoring=IDENTITY_EXAM)
+    started = _backdate(session_factory, attempt_id, 120)
+    return SimpleNamespace(id=attempt_id, exam_id=exam_id, question_ids=question_ids, started_at=started)
+
+
+def test_exam_requires_identity_defaults_to_true_without_config():
+    assert lifecycle.exam_requires_identity(SimpleNamespace(proctoring_config=None, proctoring_config_rel=None)) is True
+    assert lifecycle.exam_requires_identity(Exam(title="no config row")) is True
+    assert lifecycle.exam_requires_identity(
+        SimpleNamespace(proctoring_config={"identity_required": False}, proctoring_config_rel=None)
+    ) is False
+
+
+def test_identity_passed_in_time_uses_the_journey_definition():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    deadline = start + timedelta(minutes=1)
+
+    def _attempt(id_verified=False, identity_verified=False, passed_at=None):
+        return SimpleNamespace(id_verified=id_verified, identity_verified=identity_verified, precheck_passed_at=passed_at)
+
+    assert lifecycle.identity_passed_in_time(_attempt(True, True, start + timedelta(seconds=10)), deadline) is True
+    assert lifecycle.identity_passed_in_time(_attempt(False, True, start + timedelta(seconds=10)), deadline) is True
+    # face matched but another check failed: verified flag set, precheck never passed -> not passed
+    assert lifecycle.identity_passed_in_time(_attempt(False, True, None), deadline) is False
+    assert lifecycle.identity_passed_in_time(_attempt(False, False, start + timedelta(seconds=10)), deadline) is False
+    assert lifecycle.identity_passed_in_time(_attempt(True, True, deadline + timedelta(seconds=1)), deadline) is False
+    assert lifecycle.identity_passed_in_time(_attempt(True, True, deadline + timedelta(seconds=1)), None) is True
+    # naive timestamps are UTC
+    assert lifecycle.identity_passed_in_time(_attempt(True, True, deadline.replace(tzinfo=None)), deadline) is True
+
+
+def test_unverified_empty_attempt_on_identity_test_is_removed_by_sweeper(
+    overdue_unverified_identity_attempt, client, learner_headers, learner_user, session_factory, monkeypatch
+):
+    attempt = overdue_unverified_identity_attempt
+    session = session_factory()
+    try:   # a non-answer row tied to the attempt: must be removed with it
+        session.add(ProctoringEvent(
+            attempt_id=attempt.id, event_type="PRECHECK_NOTE", severity=SeverityEnum.LOW, detail="x",
+            occurred_at=datetime.now(timezone.utc),
+        ))
+        session.commit()
+    finally:
+        session.close()
+    messages = []
+    monkeypatch.setattr(lifecycle.logger, "info", lambda msg, *args, **_kw: messages.append(msg % args))
+
+    assert _sweep(session_factory) == {"removed": 1}
+
+    _assert_removed(
+        session_factory, attempt.id, exam_id=attempt.exam_id, learner_id=learner_user.id, source="sweeper",
+        started=attempt.started_at,
+    )
+    assert "Removed 1 never-verified empty attempt(s) at timeout" in messages
+    assert _sweep(session_factory) == {}
+
+    resolved = client.post("/api/attempts/resolve", headers=learner_headers, json={"exam_id": attempt.exam_id})
+    assert resolved.status_code == 200, resolved.text
+    assert resolved.json()["id"] != attempt.id
+    assert resolved.json()["status"] == "IN_PROGRESS"
+
+
+@pytest.mark.parametrize("path", ["get", "submit", "resolve", "create"])
+def test_unverified_empty_attempt_removed_by_lazy_paths(
+    path, overdue_unverified_identity_attempt, client, learner_headers, learner_user, session_factory
+):
+    attempt = overdue_unverified_identity_attempt
+    if path == "get":
+        response = client.get(f"/api/attempts/{attempt.id}", headers=learner_headers)
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Attempt not found"
+    elif path == "submit":
+        response = client.post(f"/api/attempts/{attempt.id}/submit", headers=learner_headers)
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Attempt not found"
+    else:
+        url = "/api/attempts/resolve" if path == "resolve" else "/api/attempts/"
+        response = client.post(url, headers=learner_headers, json={"exam_id": attempt.exam_id})
+        assert response.status_code == 200, response.text
+        assert response.json()["id"] != attempt.id
+        assert response.json()["status"] == "IN_PROGRESS"
+    _assert_removed(
+        session_factory, attempt.id, exam_id=attempt.exam_id, learner_id=learner_user.id, source=path,
+        started=attempt.started_at,
+    )
+
+
+def test_identity_attempt_with_saved_answer_is_scored_not_removed(
+    overdue_unverified_identity_attempt, session_factory
+):
+    attempt = overdue_unverified_identity_attempt
+    session = session_factory()
+    try:   # verified, answered, then identity reset: any saved row keeps the attempt
+        session.add(AttemptAnswer(attempt_id=attempt.id, question_id=attempt.question_ids[0], answer="B"))
+        session.commit()
+    finally:
+        session.close()
+
+    assert _sweep(session_factory) == {"finalized": 1}
+    assert _load(session_factory, attempt.id).status == AttemptStatus.SUBMITTED
+    assert _removal_logs(session_factory, attempt.id) == []
+
+
+def test_identity_passed_in_time_with_no_answers_is_scored(overdue_unverified_identity_attempt, session_factory):
+    attempt = overdue_unverified_identity_attempt
+    _set_identity(session_factory, attempt.id, verified=True, passed_at=attempt.started_at + timedelta(seconds=10))
+
+    assert _sweep(session_factory) == {"finalized": 1}
+    closed = _load(session_factory, attempt.id)
+    assert closed.status == AttemptStatus.SUBMITTED
+    assert closed.score == 0.0
+    assert _removal_logs(session_factory, attempt.id) == []
+
+
+def test_identity_passed_after_deadline_counts_as_not_passed(
+    overdue_unverified_identity_attempt, learner_user, session_factory
+):
+    attempt = overdue_unverified_identity_attempt
+    _set_identity(session_factory, attempt.id, verified=True, passed_at=attempt.started_at + timedelta(seconds=65))
+
+    assert _sweep(session_factory) == {"removed": 1}
+    _assert_removed(
+        session_factory, attempt.id, exam_id=attempt.exam_id, learner_id=learner_user.id, source="sweeper",
+        started=attempt.started_at,
+    )
+
+
+def test_non_identity_test_empty_attempt_is_scored_zero(timed_attempt, session_factory):
+    _exam_id, _question_ids, attempt_id = timed_attempt(proctoring={"identity_required": False})
+    _backdate(session_factory, attempt_id, 120)
+
+    assert _sweep(session_factory) == {"finalized": 1}
+    closed = _load(session_factory, attempt_id)
+    assert closed.status == AttemptStatus.SUBMITTED
+    assert closed.score == 0.0
+    assert _removal_logs(session_factory, attempt_id) == []
+
+
+def test_removed_attempt_identity_files_are_deleted(
+    overdue_unverified_identity_attempt, session_factory, monkeypatch, tmp_path
+):
+    attempt = overdue_unverified_identity_attempt
+    monkeypatch.setattr(lifecycle, "IDENTITY_STORAGE_DIR", tmp_path)
+    mine = [tmp_path / f"{attempt.id}_selfie_1.bin", tmp_path / f"{attempt.id}_id_1.bin", tmp_path / f"{attempt.id}_2.bin"]
+    other = tmp_path / f"{uuid.uuid4()}_selfie_1.bin"
+    for path in [*mine, other]:
+        path.write_bytes(b"x")
+
+    assert _sweep(session_factory) == {"removed": 1}
+    assert [path.exists() for path in mine] == [False, False, False]
+    assert other.exists()
+
+
+def test_removed_attempt_get_is_404_and_resolve_starts_fresh(
+    client, learner_headers, overdue_unverified_identity_attempt, session_factory
+):
+    attempt_id = overdue_unverified_identity_attempt.id
+    lifecycle.sweep_overdue_attempts(session_factory=session_factory)
+    assert client.get(f"/api/attempts/{attempt_id}", headers=learner_headers).status_code == 404
+    resolved = client.post(
+        "/api/attempts/resolve",
+        json={"exam_id": str(overdue_unverified_identity_attempt.exam_id)},
+        headers=learner_headers,
+    )
+    assert resolved.status_code == 200, resolved.text
+    assert resolved.json()["id"] != str(attempt_id)
+    assert resolved.json()["status"] == "IN_PROGRESS"
+
+
+def _delete_attempt_elsewhere(session_factory, attempt_id):
+    other = session_factory()
+    try:
+        other.delete(other.get(Attempt, attempt_id))
+        other.commit()
+    finally:
+        other.close()
+
+
+def test_precheck_on_removed_attempt_returns_409_not_500(
+    timed_attempt, client, learner_headers, session_factory, monkeypatch
+):
+    # Default test (no identity): precheck runs straight to its final commit, also under PRECHECK_ALLOW_TEST_BYPASS.
+    _exam_id, _question_ids, attempt_id = timed_attempt()
+    original = precheck_routes._build_id_text_payload
+    fired = []
+
+    def _removed_mid_flight(*args, **kwargs):   # the sweeper removes the attempt while precheck is working
+        fired.append(True)
+        _delete_attempt_elsewhere(session_factory, attempt_id)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(precheck_routes, "_build_id_text_payload", _removed_mid_flight)
+
+    response = client.post(f"/api/precheck/{attempt_id}", headers=learner_headers, json={"lighting_score": 1.0})
+
+    assert fired == [True]
+    assert response.status_code == 409, response.text
+    assert response.json() == {"detail": NO_LONGER_ACTIVE}
+    assert _load(session_factory, attempt_id) is None
+
+
+def test_verify_identity_on_removed_attempt_returns_409_not_500(
+    timed_attempt, client, learner_headers, session_factory, monkeypatch
+):
+    _exam_id, _question_ids, attempt_id = timed_attempt(proctoring=IDENTITY_EXAM)
+    fired = []
+
+    def _face_present_then_removed(_raw):
+        fired.append(True)
+        _delete_attempt_elsewhere(session_factory, attempt_id)
+        return True
+
+    monkeypatch.setattr(attempts_routes.settings, "PRECHECK_ALLOW_TEST_BYPASS", True)
+    monkeypatch.setattr(attempts_routes, "_face_present", _face_present_then_removed)
+    monkeypatch.setattr(attempts_routes, "compute_face_signature", lambda _raw: [0.1, 0.2, 0.3])
+    monkeypatch.setattr(attempts_routes, "_save_identity_photo", lambda *_a, **_k: None)
+
+    response = client.post(
+        f"/api/attempts/{attempt_id}/verify-identity",
+        headers=learner_headers,
+        json={"photo_base64": "data:image/jpeg;base64,AAAA"},
+    )
+
+    assert fired == [True]
+    assert response.status_code == 409, response.text
+    assert response.json() == {"detail": NO_LONGER_ACTIVE}
+    assert _load(session_factory, attempt_id) is None

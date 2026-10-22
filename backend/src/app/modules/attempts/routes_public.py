@@ -3,7 +3,7 @@ import inspect
 import json
 import logging
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 import base64
 from pathlib import Path
@@ -18,6 +18,7 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, load_only
+from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
 from ...models import (
     Attempt,
@@ -1771,6 +1772,7 @@ async def verify_identity(
     photo_base64: str = Body(..., embed=True, description="Base64 data URL or raw base64 of the captured ID photo."),
     db: Session = Depends(get_db_dep),
     current=Depends(get_current_user),
+    request: Request = None,  # injected by FastAPI (Accept-Language for _t); None when tests call the handler
 ):
     """Mark attempt as identity verified and persist the captured photo."""
     attempt_pk = parse_uuid_param(attempt_id, detail=_t("attempt_not_found"))
@@ -1815,7 +1817,13 @@ async def verify_identity(
     attempt.face_signature = signature
     attempt.updated_at = datetime.now(timezone.utc)
     db.add(attempt)
-    db.commit()
+    try:
+        db.commit()
+    except (StaleDataError, ObjectDeletedError):
+        # The attempt was removed (timeout sweeper or another tab) while the photo was processed.
+        db.rollback()
+        logger.info("Identity verification for attempt %s discarded: the attempt was removed meanwhile", attempt_pk)
+        raise HTTPException(status_code=409, detail=_t("attempt_no_longer_active", request))
     db.refresh(attempt)
     return _build_attempt_read(attempt, db=db)
 

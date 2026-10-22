@@ -36,6 +36,7 @@
   "retake_available_in": "إعادة المحاولة متاحة بعد {wait_minutes} دقيقة/دقائق",
   "could_not_create_attempt": "تعذر إنشاء المحاولة — يرجى المحاولة مرة أخرى",
   "attempt_not_found": "المحاولة غير موجودة",
+  "attempt_no_longer_active": "لم تعد هذه المحاولة نشطة. يُرجى بدء الاختبار من جديد.",
   "cannot_modify_submitted": "لا يمكن تعديل الإجابات في محاولة تم تقديمها",
   "attempt_is_paused": "المحاولة متوقفة مؤقتاً",
   "identity_verification_required": "التحقق من الهوية مطلوب قبل الإجابة على الأسئلة",

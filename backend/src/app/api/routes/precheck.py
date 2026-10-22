@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Body, Request
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
 from ...api.deps import get_current_user, get_db_dep, parse_uuid_param
 from ...core.config import get_settings
@@ -744,7 +745,13 @@ async def precheck(
     else:
         attempt.identity_verified = all_pass
     db.add(attempt)
-    db.commit()
+    try:
+        db.commit()
+    except (StaleDataError, ObjectDeletedError):
+        # The attempt was removed (timeout sweeper or another tab) while the checks ran: not a server error.
+        db.rollback()
+        logger.info("Precheck result for attempt %s discarded: the attempt was removed meanwhile", attempt_id)
+        raise HTTPException(status_code=409, detail=_t("attempt_no_longer_active", request))
 
     # Build identity match results (only populated when identity check ran)
     identity_match_result = {}

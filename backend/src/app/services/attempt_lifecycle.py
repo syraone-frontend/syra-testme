@@ -1,28 +1,44 @@
 """Attempt lifecycle: deadlines and closing overdue attempts.
 
-Leaf module: top-level imports are limited to the standard library, sqlalchemy and ..models. The attempt routes
-import this module, so their helpers (_auto_score_attempt, _invalidate_attempt_list_cache) are imported inside
+Leaf module: top-level imports are limited to the standard library, sqlalchemy, ..models and
+..modules.tests.proctoring_requirements. The attempt routes import this module, so their helpers
+(_auto_score_attempt, _invalidate_attempt_list_cache) and ..services.normalized_relations are imported inside
 functions. Never bind SessionLocal at module level: the sweeper resolves it at call time (see
 _default_session_factory), so a patched factory is always honoured.
 """
 from __future__ import annotations
 
+import contextlib
+import json
 import logging
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
+from pathlib import Path
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 
-from ..models import Attempt, AttemptAnswer, AttemptStatus, Exam, ProctoringEvent, SeverityEnum
+from ..models import Attempt, AttemptAnswer, AttemptStatus, AuditLog, Exam, ProctoringEvent, SeverityEnum
+from ..modules.tests.proctoring_requirements import get_proctoring_requirements
 
 logger = logging.getLogger("syra")
 
 SUBMIT_GRACE = timedelta(seconds=30)                 # same 30 s the answer/submit checks always used
 UNTIMED_MAX_DURATION = timedelta(hours=24)           # attempts on untimed tests close 24 h after start
 TIMEOUT_EVENT_TYPE = "AUTO_SUBMITTED_TIMEOUT"        # unchanged event_type (legacy rows keep matching)
+AUDIT_ACTION_UNVERIFIED_TIMEOUT_REMOVED = "ATTEMPT_REMOVED_UNVERIFIED_TIMEOUT"
+# backend/storage/identity: the directory precheck (EVIDENCE_DIR) and verify-identity write identity images to.
+IDENTITY_STORAGE_DIR = Path(__file__).resolve().parents[3] / "storage" / "identity"
+_IDENTITY_FLAG_KEYS = (                               # the keys get_proctoring_requirements reads for identity
+    "identity_required",
+    "id_verification_required",
+    "require_identity_verification",
+    "require_id_verification",
+    "require_id_document",
+    "id_document_required",
+)
 
 
 def _default_session_factory():
@@ -139,8 +155,76 @@ def _close_locked(db, attempt, *, now, source, release_on_noop) -> CloseResult:
             db.commit()
         return CloseResult(CloseOutcome.OPEN)
     deadline = attempt_deadline(attempt)
+    if should_remove_unverified_attempt(db, attempt, deadline):
+        remove_unverified_attempt(db, attempt, now=now, deadline=deadline, source=source)
+        return CloseResult(CloseOutcome.REMOVED)
     pending = _finalize_overdue_attempt(db, attempt, now=now, deadline=deadline, source=source)
     return CloseResult(CloseOutcome.FINALIZED, pending_manual_review=pending)
+
+
+def exam_requires_identity(exam) -> bool:
+    """Same source as the identity gates. A test with no stored proctoring config requires identity (the default)."""
+    from .normalized_relations import exam_proctoring
+
+    payload = exam_proctoring(exam) or {}
+    if getattr(exam, "proctoring_config_rel", None) is None and not any(key in payload for key in _IDENTITY_FLAG_KEYS):
+        return True       # get_proctoring_requirements({}) would say False; the product default is True
+    return bool(get_proctoring_requirements(payload)["identity_required"])
+
+
+def identity_passed_in_time(attempt, deadline: datetime | None) -> bool:
+    """The journey's definition (Rules page, proctoring WS): verified AND precheck passed, no later than the deadline."""
+    passed_at = _as_utc(getattr(attempt, "precheck_passed_at", None))
+    verified = bool(getattr(attempt, "id_verified", False) or getattr(attempt, "identity_verified", False))
+    return verified and passed_at is not None and (deadline is None or passed_at <= _as_utc(deadline))
+
+
+def attempt_has_answers(db, attempt_id) -> bool:
+    """Any saved answer row counts, whatever its content."""
+    return bool(db.scalar(select(exists().where(AttemptAnswer.attempt_id == attempt_id))))
+
+
+def should_remove_unverified_attempt(db, attempt, deadline) -> bool:
+    """Evaluated only on an IN_PROGRESS, overdue, row-locked attempt (see _close_locked)."""
+    exam = attempt.exam
+    if exam is None:
+        return False
+    return (
+        exam_requires_identity(exam)
+        and not identity_passed_in_time(attempt, deadline)
+        and not attempt_has_answers(db, attempt.id)
+    )
+
+
+def remove_unverified_attempt(db, attempt, *, now, deadline, source: str) -> None:
+    """Delete a never-verified empty attempt and write its audit row in one commit; then drop its identity files."""
+    from ..modules.attempts.routes_public import _invalidate_attempt_list_cache
+
+    # Copy what is needed after the delete: never read attributes of a deleted instance.
+    attempt_id, exam_id, user_id = attempt.id, attempt.exam_id, attempt.user_id
+    detail = json.dumps({
+        "exam_id": str(exam_id),
+        "user_id": str(user_id),
+        "source": source,
+        "deadline": deadline.isoformat() if deadline is not None else None,
+    })
+    db.add(AuditLog(
+        user_id=None,                                  # the system acted
+        action=AUDIT_ACTION_UNVERIFIED_TIMEOUT_REMOVED,
+        resource_type="attempt",
+        resource_id=str(attempt_id),
+        detail=detail,
+    ))
+    db.delete(attempt)                                 # ORM cascade removes answers and events
+    db.commit()                                        # one transaction: delete + audit row
+    for path in IDENTITY_STORAGE_DIR.glob(f"{attempt_id}_*"):   # after the commit, best effort
+        with contextlib.suppress(OSError):
+            path.unlink()
+    _invalidate_attempt_list_cache()
+    logger.info(
+        "Removed never-verified empty attempt %s (exam %s, learner %s) via %s at %s",
+        attempt_id, exam_id, user_id, source, now.isoformat(),
+    )
 
 
 def _finalize_overdue_attempt(db, attempt, *, now, deadline, source) -> bool:
@@ -225,6 +309,8 @@ def sweep_overdue_attempts(*, session_factory=None, now: datetime | None = None)
                 stats["failed"] += 1
     if stats["finalized"]:
         logger.info("Auto-submitted %d stale IN_PROGRESS attempt(s)", stats["finalized"])
+    if stats["removed"]:
+        logger.info("Removed %d never-verified empty attempt(s) at timeout", stats["removed"])
     if stats["failed"]:
         logger.warning("Stale attempt sweep: %d attempt(s) failed to close", stats["failed"])
     return {key: value for key, value in stats.items() if value}
