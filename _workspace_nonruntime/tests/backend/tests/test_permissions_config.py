@@ -394,3 +394,30 @@ def test_bootstrap_migration_never_overwrites_an_existing_row(db, existing_value
 def test_bootstrap_migration_frozen_rows_match_the_current_defaults():
     # The migration must not import the live constant, so a drift is caught here instead.
     assert _load_bootstrap_migration().DEFAULT_PERMISSION_ROWS == deps.DEFAULT_PERMISSION_ROWS
+
+
+# --- maintenance -------------------------------------------------------------------------
+
+def test_maintenance_public_returns_off_when_unset(client):
+    response = client.get("/api/admin-settings/maintenance/public")
+
+    assert response.status_code == 200
+    assert response.json() == {"mode": "off", "banner": ""}
+
+
+def test_maintenance_public_treats_unknown_mode_as_off_like_the_middleware(client, db):
+    _store_setting(db, "maintenance_mode", "sometimes")
+
+    response = client.get("/api/admin-settings/maintenance/public")
+
+    assert response.json() == {"mode": "off", "banner": ""}
+    assert app_main._maintenance_blocks_request("sometimes", "POST", "/api/attempts/", "LEARNER") is False
+
+
+def test_maintenance_public_reports_configured_mode_and_banner(client, db):
+    _store_setting(db, "maintenance_mode", "read-only")
+    _store_setting(db, "maintenance_banner", "Back at 18:00")
+
+    response = client.get("/api/admin-settings/maintenance/public")
+
+    assert response.json() == {"mode": "read-only", "banner": "Back at 18:00"}

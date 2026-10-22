@@ -427,9 +427,9 @@ def seed(*, force: bool = False):
             )
         db.add_all(audit_logs)
 
-        maintenance = db.query(SystemSettings).filter(SystemSettings.key == "maintenance").first()
-        if not maintenance:
-            db.add(SystemSettings(key="maintenance", value='{"mode":"off","banner":""}'))
+        maintenance_mode = db.query(SystemSettings).filter(SystemSettings.key == "maintenance_mode").first()
+        if not maintenance_mode:
+            db.add(SystemSettings(key="maintenance_mode", value="off"))
 
         db.commit()
 

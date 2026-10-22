@@ -275,11 +275,12 @@ def maintenance_public(db: Session = Depends(get_db_dep)):
     def _load_maintenance_payload() -> dict[str, str]:
         mode = db.scalar(select(SystemSettings).where(SystemSettings.key == "maintenance_mode"))
         banner = db.scalar(select(SystemSettings).where(SystemSettings.key == "maintenance_banner"))
-        if not mode and not permission_defaults_enabled():
-            raise HTTPException(status_code=503, detail=_t("maintenance_config_unavailable"))
+        # Same rule as main.MaintenanceModeMiddleware: no row (or a value it does not act
+        # on) means the system is not in maintenance.
+        mode_value = mode.value if mode else None
         return {
-            "mode": mode.value if mode else "off",
-            "banner": banner.value if banner else "",
+            "mode": mode_value if mode_value in MAINTENANCE_MODES else "off",
+            "banner": (banner.value if banner else None) or "",
         }
 
     return _maintenance_public_cache.get_or_compute("maintenance-public", _load_maintenance_payload)
