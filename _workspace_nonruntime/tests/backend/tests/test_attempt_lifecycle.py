@@ -1,5 +1,6 @@
 """Attempt lifecycle: deadlines, the stale-attempt sweeper and lazy closing of overdue attempts."""
 import asyncio
+import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -8,7 +9,8 @@ from sqlalchemy import func, select
 
 import src.app.main as app_main
 import src.app.modules.attempts.routes_public as attempts_routes
-from src.app.models import Attempt, AttemptStatus, ProctoringEvent, Schedule
+from src.app.models import Attempt, AttemptStatus, ProctoringEvent, Question, RoleEnum, Schedule
+from src.app.schemas import AttemptAnswerBase
 import src.app.services.attempt_lifecycle as lifecycle
 
 
@@ -366,6 +368,79 @@ def test_submit_inside_grace_is_a_normal_submit(timed_attempt, client, learner_h
     assert submitted.json()["status"] == "SUBMITTED"
     assert _parse(submitted.json()["submitted_at"]) > started + timedelta(seconds=60)
     assert _timeout_notes(session_factory, attempt_id) == []
+
+
+def test_untimed_answer_save_after_24_hours_is_409(timed_attempt, client, learner_headers, session_factory):
+    _exam_id, question_ids, attempt_id = timed_attempt(time_limit=None)
+
+    _backdate(session_factory, attempt_id, 23 * 3600)
+    assert _answer(client, learner_headers, attempt_id, question_ids[0]).status_code == 200
+
+    _backdate(session_factory, attempt_id, 25 * 3600)
+    late = _answer(client, learner_headers, attempt_id, question_ids[1])
+    assert late.status_code == 409
+    assert late.json()["detail"] == "Time limit exceeded"
+    # A save never finalizes: the attempt stays open until submit, GET, resolve, create or the sweeper closes it.
+    assert _load(session_factory, attempt_id).status == AttemptStatus.IN_PROGRESS
+    assert _timeout_notes(session_factory, attempt_id) == []
+
+
+def test_answer_save_with_naive_started_at_does_not_raise():
+    # Postgres timestamptz always comes back tz-aware, so a naive started_at (SQLite paths, legacy rows) can only be
+    # produced with a session double, like the existing test_submit_answer_* tests.
+    attempt_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    exam_id = uuid.uuid4()
+    question_id = uuid.uuid4()
+    naive_started_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=5)
+    attempt = Attempt(
+        id=attempt_id,
+        user_id=user_id,
+        exam_id=exam_id,
+        status=AttemptStatus.IN_PROGRESS,
+        started_at=naive_started_at,
+    )
+    attempt.__dict__["exam"] = SimpleNamespace(time_limit=60, proctoring_config={}, settings={})
+    question = Question(id=question_id, exam_id=exam_id)
+    current_user = SimpleNamespace(id=user_id, role=RoleEnum.LEARNER)
+
+    class DummySession:
+        def __init__(self):
+            self.saved = None
+
+        def get(self, model, _key):
+            if model is Attempt:
+                return attempt
+            if model is Question:
+                return question
+            return None
+
+        def scalar(self, _query):
+            return self.saved
+
+        def add(self, obj):
+            if isinstance(obj, attempts_routes.AttemptAnswer):
+                self.saved = obj
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+        def refresh(self, _obj):
+            pass
+
+    db = DummySession()
+    saved = attempts_routes.submit_answer(
+        str(attempt_id),
+        AttemptAnswerBase(question_id=question_id, answer="B"),
+        db=db,
+        current=current_user,
+    )
+    assert saved is db.saved
+    assert saved.answer == "B"
+    assert attempt.status == AttemptStatus.IN_PROGRESS
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -58,7 +58,13 @@ from ...schemas import (
 from ...api.deps import ensure_exam_owner, ensure_permission, get_current_user, get_db_dep, require_permission, require_role, parse_uuid_param, normalize_utc_datetime
 from ...detection.face_verification import compute_face_signature
 from ...detection.haar_cascade import load_frontal_face_cascade
-from ...services.attempt_lifecycle import CloseOutcome, CloseResult, close_attempt_if_overdue, close_overdue_attempts_for
+from ...services.attempt_lifecycle import (
+    CloseOutcome,
+    CloseResult,
+    attempt_is_overdue,
+    close_attempt_if_overdue,
+    close_overdue_attempts_for,
+)
 from ...services.crypto_utils import encrypt_bytes
 from ...services.notifications import notify_user
 from ...services.pdf_fonts import draw_centred_shaped, draw_wrapped_centred_shaped
@@ -1442,12 +1448,9 @@ def submit_answer(
     exam_requirements = get_proctoring_requirements(proctoring_payload)
     if exam_requirements["identity_required"] and not (attempt.id_verified or attempt.identity_verified):
         raise HTTPException(status_code=403, detail=_t("identity_verification_required"))
-    # Server-side time limit enforcement
-    time_limit = getattr(attempt.exam, "time_limit", None) if attempt.exam else None
-    if time_limit and attempt.started_at:
-        deadline = attempt.started_at + timedelta(minutes=time_limit)
-        if datetime.now(timezone.utc) > deadline + timedelta(seconds=30):
-            raise HTTPException(status_code=409, detail=_t("time_limit_exceeded"))
+    # Server-side time limit enforcement (shared deadline + grace; untimed tests close after 24 h). Never finalizes.
+    if attempt_is_overdue(attempt, datetime.now(timezone.utc)):
+        raise HTTPException(status_code=409, detail=_t("time_limit_exceeded"))
     # Verify the question belongs to this attempt's exam
     question = db.get(Question, body.question_id)
     if not question or question.exam_id != attempt.exam_id:
