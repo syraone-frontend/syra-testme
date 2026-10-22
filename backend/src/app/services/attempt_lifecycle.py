@@ -18,7 +18,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import and_, exists, func, select
 
 from ..models import Attempt, AttemptAnswer, AttemptStatus, AuditLog, Exam, ProctoringEvent, SeverityEnum
 from ..modules.tests.proctoring_requirements import get_proctoring_requirements
@@ -186,6 +186,19 @@ def identity_passed_in_time(attempt, deadline: datetime | None) -> bool:
 def attempt_has_answers(db, attempt_id) -> bool:
     """Any saved answer row counts, whatever its content."""
     return bool(db.scalar(select(exists().where(AttemptAnswer.attempt_id == attempt_id))))
+
+
+def timed_out_without_answers_clause():
+    """SQL: the attempt has a timeout note and no saved answer row (same "answered" rule as attempt_has_answers)."""
+    return and_(
+        exists().where(ProctoringEvent.attempt_id == Attempt.id, ProctoringEvent.event_type == TIMEOUT_EVENT_TYPE),
+        ~exists().where(AttemptAnswer.attempt_id == Attempt.id),
+    )
+
+
+def completed_attempt_clause():
+    """SQL: the dashboards' "completed": not in progress, and not closed by the timeout with nothing answered."""
+    return and_(Attempt.status != AttemptStatus.IN_PROGRESS, ~timed_out_without_answers_clause())
 
 
 def should_remove_unverified_attempt(db, attempt, deadline) -> bool:

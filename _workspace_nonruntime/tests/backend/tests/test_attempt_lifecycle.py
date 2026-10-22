@@ -27,9 +27,9 @@ class _Stop(BaseException):
 # helpers
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _exam(client, admin_headers, *, time_limit=1, max_attempts=1, proctoring=None, questions=2):
+def _exam(client, admin_headers, *, time_limit=1, max_attempts=1, proctoring=None, questions=2, title=None):
     payload = {
-        "title": "Lifecycle Test",
+        "title": title or "Lifecycle Test",
         "exam_type": "MCQ",
         "status": "CLOSED",
         "max_attempts": max_attempts,
@@ -142,9 +142,9 @@ def _answer(client, learner_headers, attempt_id, question_id, answer="B"):
 @pytest.fixture()
 def timed_attempt(client, admin_headers, learner_headers, learner_user, db):
     """A 1-minute, 2-question exam assigned to the learner, with a resolved IN_PROGRESS attempt."""
-    def _make(*, max_attempts=1, time_limit=1, proctoring=None):
+    def _make(*, max_attempts=1, time_limit=1, proctoring=None, title=None):
         exam_id, question_ids = _exam(
-            client, admin_headers, time_limit=time_limit, max_attempts=max_attempts, proctoring=proctoring
+            client, admin_headers, time_limit=time_limit, max_attempts=max_attempts, proctoring=proctoring, title=title
         )
         _assign(client, admin_headers, exam_id, learner_user.id, db)
         attempt_id = _resolve(client, learner_headers, exam_id)
@@ -1053,3 +1053,63 @@ def test_attempt_report_ignores_timeout_note(timed_attempt, client, learner_head
     data = build_attempt_report_data(db, db.get(Attempt, first_id))
     assert {m["label"]: m["value"] for m in data["metrics"]}["Medium severity"] == "1"
     assert data["integrity_score"] < 100
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# G. Completion excludes attempts the timeout closed with nothing answered
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _timed_out_empty_plus_submitted(timed_attempt, client, learner_headers, session_factory):
+    """Exam A: closed by the sweeper with nothing answered. Exam B: a normal submit."""
+    _exam_a, _questions_a, empty_id = timed_attempt(proctoring={"identity_required": False}, title="Exam A")
+    _backdate(session_factory, empty_id, 120)
+    assert _sweep(session_factory) == {"finalized": 1}
+    _exam_b, questions_b, submitted_id = timed_attempt(proctoring={"identity_required": False}, title="Exam B")
+    assert _answer(client, learner_headers, submitted_id, questions_b[0]).status_code == 200
+    submit = client.post(f"/api/attempts/{submitted_id}/submit", headers=learner_headers)
+    assert submit.status_code == 200, submit.text
+    return empty_id, submitted_id
+
+
+def test_learner_completion_excludes_timed_out_empty_attempt(timed_attempt, client, learner_headers, session_factory):
+    _exam_id, _questions, empty_id = timed_attempt(proctoring={"identity_required": False})
+    _backdate(session_factory, empty_id, 120)
+    assert _sweep(session_factory) == {"finalized": 1}
+
+    body = client.get("/api/dashboard/", headers=learner_headers).json()
+    assert body["total_attempts"] == 1
+    assert body["completed_attempts"] == 0
+    assert body["in_progress_attempts"] == 0
+
+
+def test_learner_completion_counts_the_normal_submit_next_to_a_timed_out_empty_one(
+    timed_attempt, client, learner_headers, session_factory
+):
+    _timed_out_empty_plus_submitted(timed_attempt, client, learner_headers, session_factory)
+
+    body = client.get("/api/dashboard/", headers=learner_headers).json()
+    assert body["total_attempts"] == 2
+    assert body["completed_attempts"] == 1
+    assert body["in_progress_attempts"] == 0
+
+
+def test_completion_counts_timed_out_attempt_with_answers(timed_attempt, client, learner_headers, session_factory):
+    _exam_id, question_ids, attempt_id = timed_attempt(proctoring={"identity_required": False})
+    assert _answer(client, learner_headers, attempt_id, question_ids[0]).status_code == 200
+    _backdate(session_factory, attempt_id, 120)
+    assert _sweep(session_factory) == {"finalized": 1}
+    assert len(_timeout_notes(session_factory, attempt_id)) == 1
+
+    body = client.get("/api/dashboard/", headers=learner_headers).json()
+    assert body["total_attempts"] == 1
+    assert body["completed_attempts"] == 1
+
+
+def test_staff_dashboard_completed_uses_same_rule(timed_attempt, client, admin_headers, learner_headers, session_factory):
+    _timed_out_empty_plus_submitted(timed_attempt, client, learner_headers, session_factory)
+
+    learner = client.get("/api/dashboard/", headers=learner_headers).json()
+    staff = client.get("/api/dashboard/", headers=admin_headers).json()
+    assert staff["total_attempts"] == 2
+    assert staff["completed_attempts"] == 1
+    assert staff["completed_attempts"] == learner["completed_attempts"]
