@@ -55,6 +55,8 @@ class ServiceActor:
 
 
 class TestServiceError(Exception):
+    __test__ = False  # not a pytest test class, despite the Test* name
+
     def __init__(self, *, code: str, message: str, status_code: int, details: dict | None = None):
         super().__init__(message)
         self.code = code
@@ -63,7 +65,11 @@ class TestServiceError(Exception):
         self.details = details or {}
 
     def to_response(self) -> dict:
+        # `detail` is the FastAPI-wide error key the SPA reads (services/api.js interceptor,
+        # readRequestError, formatApiErrorMessage, readBlobErrorMessage). `error` stays for API
+        # clients and tests that read error.code / error.message.
         return {
+            "detail": self.message,
             "error": {
                 "code": self.code,
                 "message": self.message,
