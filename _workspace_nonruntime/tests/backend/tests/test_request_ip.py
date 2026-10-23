@@ -50,6 +50,21 @@ def _fake_request(*, peer=None, headers=None, raw=None):
         pytest.param("::ffff:203.0.113.7", {}, "127.0.0.1", "203.0.113.7", id="ipv4-mapped"),
         # An unparsable hop next to our proxies falls back to the socket peer (Review Focus 4).
         pytest.param("not-an-ip", {}, "127.0.0.1", "127.0.0.1", id="garbage"),
+        # At most one Cloudflare hop (the edge our nginx saw) is skipped; a Worker egress IP left of it is the client.
+        pytest.param(
+            "198.51.100.1, 2a06:98c0:3600::103, 172.70.1.1",
+            {},
+            "127.0.0.1",
+            "2a06:98c0:3600::103",
+            id="cloudflare-worker-behind-edge",
+        ),
+        pytest.param(
+            "198.51.100.1, 2a06:98c0:3600::103, 172.70.1.1, 172.18.0.1",
+            {},
+            "127.0.0.1",
+            "2a06:98c0:3600::103",
+            id="cloudflare-worker-behind-edge-and-container-nginx",
+        ),
     ],
 )
 def test_request_ip_resolves_client_through_trusted_proxies(xff, extra, peer, expected):
@@ -73,6 +88,12 @@ def test_request_ip_trusts_extra_proxy_cidrs(monkeypatch):
 
     monkeypatch.setattr(get_settings(), "TRUSTED_PROXY_CIDRS", "198.51.100.0/24")
     assert request_ip.get_request_ip(request) == "203.0.113.7"
+
+    # Operator-added proxies are skipped without limit, unlike the one-hop cap on Cloudflare ranges.
+    chained = _fake_request(
+        peer="127.0.0.1", headers={"x-forwarded-for": "203.0.113.7, 172.70.1.1, 198.51.100.10, 198.51.100.11"}
+    )
+    assert request_ip.get_request_ip(chained) == "203.0.113.7"
 
 
 def test_request_ip_skips_invalid_trusted_proxy_cidr(monkeypatch, caplog):

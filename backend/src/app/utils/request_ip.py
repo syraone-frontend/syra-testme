@@ -37,12 +37,13 @@ def _networks(cidrs: tuple[str, ...]) -> tuple:
 
 
 def trusted_proxy_networks() -> tuple:
-    """Loopback/private/link-local and Cloudflare ranges, plus the extra TRUSTED_PROXY_CIDRS.
+    """Our own proxies: loopback/private/link-local ranges plus the extra TRUSTED_PROXY_CIDRS.
 
+    The Cloudflare ranges are not included; get_client_ip skips at most one Cloudflare hop.
     Invalid extra entries are logged once and skipped; this never raises.
     """
     extra = tuple(v.strip() for v in str(get_settings().TRUSTED_PROXY_CIDRS or "").split(",") if v.strip())
-    return _networks(_PRIVATE_PROXY_CIDRS + CLOUDFLARE_CIDRS + extra)
+    return _networks(_PRIVATE_PROXY_CIDRS + extra)
 
 
 def _parse_ip(raw):
@@ -85,21 +86,29 @@ def get_client_ip(*, headers: Mapping[str, object] | None = None, client=None) -
 
     Each proxy appends the address it received the request from, so entries to the left of the
     first untrusted hop are client-controlled and are ignored (no spoofing of the rate-limit key or
-    of audit IPs). A hop that is not an address falls back to the socket peer; this never raises.
+    of audit IPs). From the right, our own proxies (private ranges, TRUSTED_PROXY_CIDRS) are skipped
+    without limit, then at most one Cloudflare hop: the edge our nginx saw. The hop left of that edge
+    is the client even when it is a Cloudflare address (a Worker egress IP), because a Worker sets
+    the X-Forwarded-For entries to its left. A hop that is not an address falls back to the socket
+    peer; this never raises.
     """
     if headers:
         hops = _forwarded_for_hops(headers)
         if hops:
-            trusted = trusted_proxy_networks()
+            own_proxies = trusted_proxy_networks()
             cloudflare = _networks(CLOUDFLARE_CIDRS)
             via_cloudflare = False
             for hop in reversed(hops):
                 addr = _parse_ip(hop)
                 if addr is None:
                     return _peer_ip(client)              # malformed hop: no client address to trust
-                if not _in_any(addr, trusted):
+                if via_cloudflare:
+                    return str(addr)                     # left of the edge: the client, whatever it is
+                if _in_any(addr, own_proxies):
+                    continue
+                if not _in_any(addr, cloudflare):
                     return str(addr)
-                via_cloudflare = via_cloudflare or _in_any(addr, cloudflare)
+                via_cloudflare = True
             # Every hop is one of our proxies. If one of them is a Cloudflare edge (appended by our own
             # nginx), CF-Connecting-IP was set by Cloudflare and is the client; this covers an nginx that
             # overwrites X-Forwarded-For with $remote_addr (otherwise all users behind one edge share a key).
