@@ -754,7 +754,7 @@ def render_effect_note(plan: SeedHidePlan, *, publish_general: bool) -> list[str
         else:
             lines.append(
                 "  - re-homed real tests stay in My Tests with the course pill 'General', but leave the Training page "
-                "because 'General' is DRAFT. An admin can publish 'General' (or re-run with --publish-general) or "
+                "because 'General' is DRAFT. An admin can publish 'General' or "
                 "move a test to a published course."
             )
     lines.append("  - app caches are short in-process caches (8-30 s): changes show within about 30 seconds.")

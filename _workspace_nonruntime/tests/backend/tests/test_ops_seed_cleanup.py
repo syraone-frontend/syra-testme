@@ -365,3 +365,27 @@ def test_apply_fails_fast_on_a_lock_wait(session_factory, db, world, monkeypatch
     assert code == 2
     assert "ABORTED" in capsys.readouterr().err
     assert _state(db) == before
+
+
+def test_effect_note_without_the_flag_does_not_suggest_a_rerun_with_it(session_factory, db, world, capsys):
+    assert seed_cleanup.main(["--tag", T, "--apply"], session_factory=session_factory) == 0
+
+    out = capsys.readouterr().out
+    note = out[out.index("Effect for learners:"):]
+    assert "leave the Training page because 'General' is DRAFT" in note
+    assert "An admin can publish 'General' or move a test to a published course." in note
+    assert "--publish-general" not in note
+
+
+def test_publish_general_after_a_plain_apply_has_nothing_to_do(session_factory, db, world, capsys):
+    assert seed_cleanup.main(["--tag", T, "--apply"], session_factory=session_factory) == 0
+    capsys.readouterr()
+    after_first = _state(db)
+
+    code = seed_cleanup.main(["--tag", T, "--publish-general", "--apply"], session_factory=session_factory)
+
+    assert code == 0
+    assert "nothing to do" in capsys.readouterr().out
+    assert _state(db) == after_first
+    (general,) = _defaults_of(db, world.realadmin)
+    assert general.status == CourseStatus.DRAFT
