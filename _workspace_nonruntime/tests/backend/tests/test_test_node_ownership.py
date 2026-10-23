@@ -260,3 +260,32 @@ def test_course_title_unique_per_owner_only(client, admin_headers, make_user):
     assert mine.json()["id"] != theirs.json()["id"]
     assert duplicate.status_code == 409
     assert duplicate.json()["detail"] == "Course title exists"
+
+
+def test_saving_course_with_unchanged_title_never_conflicts(client, db, admin_user, admin_headers):
+    hand_made = client.post("/api/courses/", headers=admin_headers, json={"title": "General", "description": "Mine"})
+    assert hand_made.status_code == 200, hand_made.text
+    course_less = _create_admin_test(client, admin_headers, name="Lands In Default General")
+    assert course_less.status_code == 201, course_less.text
+    default_course_id = course_less.json()["course_id"]
+    assert default_course_id != hand_made.json()["id"]
+    third = client.post("/api/courses/", headers=admin_headers, json={"title": "Third Course"})
+    assert third.status_code == 200, third.text
+
+    # Default course first: the unordered title lookup then meets the hand-made "General" before it.
+    for course_id in (default_course_id, hand_made.json()["id"]):
+        saved = client.put(
+            f"/api/courses/{course_id}",
+            headers=admin_headers,
+            json={"title": "General", "description": "Edited description", "status": "DRAFT"},
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["description"] == "Edited description"
+
+    renamed = client.put(
+        f"/api/courses/{third.json()['id']}",
+        headers=admin_headers,
+        json={"title": "general", "status": "DRAFT"},
+    )
+    assert renamed.status_code == 409
+    assert renamed.json()["detail"] == "Course title exists"

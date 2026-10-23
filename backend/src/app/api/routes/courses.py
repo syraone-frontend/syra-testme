@@ -137,7 +137,10 @@ def update_course(course_id: str, body: CourseBase, db: Session = Depends(get_db
     if course.created_by_id != current.id:
         raise HTTPException(status_code=403, detail=_t("not_allowed"))
     payload = _normalize_course_payload(body)
-    _ensure_unique_course_title(db, payload["title"], owner_id=current.id, existing_course_id=course.id)
+    # An unchanged title is never a conflict, even when the owner has two courses with that title
+    # (e.g. a hand-made "General" next to the auto-created default course).
+    if payload["title"].strip().lower() != (course.title or "").strip().lower():
+        _ensure_unique_course_title(db, payload["title"], owner_id=current.id, existing_course_id=course.id)
     for field, value in payload.items():
         setattr(course, field, value)
     course.updated_at = datetime.now(timezone.utc)
