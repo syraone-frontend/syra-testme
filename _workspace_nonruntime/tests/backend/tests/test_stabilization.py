@@ -2207,7 +2207,7 @@ def test_course_payload_normalizes_and_rejects_duplicate_titles():
             return DummyScalarResult()
 
     try:
-        courses_routes._ensure_unique_course_title(DummySession(), "Secure Testing")
+        courses_routes._ensure_unique_course_title(DummySession(), "Secure Testing", owner_id=uuid.uuid4())
     except HTTPException as exc:
         assert exc.status_code == 409
         assert exc.detail == "Course title exists"

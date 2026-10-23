@@ -246,3 +246,17 @@ def test_default_course_is_hidden_from_learner_courses_but_test_stays_listed(
     listed = {item["id"]: item for item in exams.json()["items"]}
     assert created.json()["id"] in listed
     assert listed[created.json()["id"]]["course_title"] == "General"
+
+
+def test_course_title_unique_per_owner_only(client, admin_headers, make_user):
+    other_headers = _headers_for(_other_admin(make_user))
+
+    mine = client.post("/api/courses/", headers=admin_headers, json={"title": "General"})
+    theirs = client.post("/api/courses/", headers=other_headers, json={"title": "General"})
+    duplicate = client.post("/api/courses/", headers=admin_headers, json={"title": "general"})
+
+    assert mine.status_code == 200, mine.text
+    assert theirs.status_code == 200, theirs.text
+    assert mine.json()["id"] != theirs.json()["id"]
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"] == "Course title exists"
