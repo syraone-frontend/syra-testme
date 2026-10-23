@@ -442,8 +442,9 @@ def _log_identity_face_detector_status() -> None:
 def _log_proctoring_readiness() -> None:
     """Log an ERROR when recording uploads or the inference worker cannot work. Never raises.
 
-    Runs on the startup thread, so the celery ping is bounded (2 s ping timeout, 4 s hard deadline in
-    ``inference_worker_status``) and only happens when the inference mode is celery.
+    Runs on the startup thread, so the celery ping is bounded (``_PING_TIMEOUT_SECONDS`` = 2 s per ping,
+    ``_PING_DEADLINE_SECONDS`` = 8 s hard deadline in ``services.proctoring_readiness.inference_worker_status``) and
+    only happens when the inference mode is celery.
     """
     try:
         storage = video_storage_status()
