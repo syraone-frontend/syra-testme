@@ -444,8 +444,8 @@ class ReportService:
         schedule = self.get_report_schedule(schedule_id, actor_id=actor_id)
         artifact = await self._run_report_schedule(schedule)
         report_url = artifact["report_url"]
-        subscribers = self._load_subscribers()
-        recipients = list({*(schedule.recipients or []), *subscribers})
+        # Recipients only: the global subscribers list is shared by every admin and must not receive one owner's report.
+        recipients = list(dict.fromkeys(schedule.recipients or []))
         send_status = "no recipients"
         if recipients:
             results = [
@@ -890,8 +890,12 @@ class ReportService:
         return next_time <= current_time
 
     async def _run_report_schedule(self, schedule: ReportSchedule) -> dict[str, str]:
+        # Scope to the schedule owner's exams. A NULL owner (deleted user) matches no exam,
+        # so the report renders empty instead of leaking other owners' attempts.
+        owner_exam_ids = select(Exam.id).where(Exam.created_by_id == schedule.created_by_id)
         attempts = self.repository.scalars(
             select(Attempt)
+            .where(Attempt.exam_id.in_(owner_exam_ids))
             .options(
                 joinedload(Attempt.exam),
                 joinedload(Attempt.user),
