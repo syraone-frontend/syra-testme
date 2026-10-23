@@ -3,6 +3,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ...core.i18n import translate as _t
+from ...services.proctoring_readiness import inference_worker_status, video_storage_status
 from ..deps import get_db_dep
 
 router = APIRouter()
@@ -10,7 +11,14 @@ router = APIRouter()
 
 @router.get("/health")
 def health():
-    return {"status": "ok"}
+    """Always 200 "ok": readiness is reported, never enforced, so no healthcheck can restart a container."""
+    storage = video_storage_status()
+    return {
+        "status": "ok",
+        # provider and configured only: the reason names env vars, which stay out of the public body.
+        "video_storage": {"provider": storage["provider"], "configured": storage["configured"]},
+        "inference_worker": inference_worker_status(),
+    }
 
 
 @router.get("/health/db")

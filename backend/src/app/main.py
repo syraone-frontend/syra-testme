@@ -24,6 +24,7 @@ from .core.environment import startup_safety_warnings
 from .core.logging import setup_logging
 from .core.limiter import limiter
 from .core.security import verify_token
+from .services.proctoring_readiness import inference_worker_status, video_storage_status
 from .db.session import SessionLocal
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.pool import NullPool
@@ -437,6 +438,36 @@ def _log_identity_face_detector_status() -> None:
         logger.info("Identity check face detector loaded from %s", source)
 
 
+def _log_proctoring_readiness() -> None:
+    """Log an ERROR when recording uploads or the inference worker cannot work. Never raises.
+
+    Runs on the startup thread, so the celery ping is bounded (2 s ping timeout, 4 s hard deadline in
+    ``inference_worker_status``) and only happens when the inference mode is celery.
+    """
+    try:
+        storage = video_storage_status()
+        if not storage["configured"]:
+            logger.error(
+                "Proctoring video storage is NOT usable: PROCTORING_VIDEO_STORAGE_PROVIDER=%s but %s. "
+                "Every recording upload (POST /api/proctoring/{attempt_id}/video/upload) will fail with 503 "
+                "until this is fixed.",
+                storage["provider"],
+                storage["reason"],
+            )
+    except Exception:
+        logger.exception("Could not evaluate the proctoring video storage readiness")
+    try:
+        inference = inference_worker_status()
+        if inference["mode"] == "celery" and inference["available"] is False:
+            logger.error(
+                "No proctoring inference worker answered on queue %s (PROCTORING_INFERENCE_MODE=celery). "
+                "Live proctoring analysis will not start until a worker consuming that queue is running.",
+                settings.PROCTORING_INFERENCE_QUEUE,
+            )
+    except Exception:
+        logger.exception("Could not evaluate the proctoring inference worker readiness")
+
+
 def _run_startup_initialization(*, is_test_env: bool) -> None:
     _assert_required_api_routes()
     if is_test_env:
@@ -454,10 +485,12 @@ def _run_startup_initialization_once_per_container(*, is_test_env: bool) -> None
 
     The safety lines are logged first, on every boot: the marker below survives container restarts and VM
     reboots, and an ignored test-only switch must still be reported then. The identity face-detector status
-    is logged here too, for the same reason: one line per worker on every boot.
+    and the proctoring readiness (video storage, inference worker) are logged here too, for the same reason: one
+    line per worker on every boot.
     """
     _log_startup_safety()
     _log_identity_face_detector_status()
+    _log_proctoring_readiness()
     marker_path = Path(os.getenv("SYRA_STARTUP_INIT_MARKER", "/tmp/syra-startup-init.done"))
     lock_path = Path(os.getenv("SYRA_STARTUP_INIT_LOCK", "/tmp/syra-startup-init.lock"))
 
