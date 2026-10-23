@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from ...models import Category, Exam, RoleEnum
 from ...schemas import CategoryBase, CategoryRead, Message
 from ...services.audit import write_audit_log
+from ...utils.request_ip import get_request_ip
 from ...services.sanitization import sanitize_plain_text
 from ...core.i18n import translate as _t
 from ..deps import get_db_dep, parse_uuid_param, require_permission
@@ -76,7 +77,7 @@ def create_category(
         resource_type="category",
         resource_id=str(cat.id),
         detail=f"Created category: {cat.name}",
-        ip_address=getattr(getattr(request, "client", None), "host", None),
+        ip_address=get_request_ip(request),
     )
     return cat
 
@@ -120,7 +121,7 @@ def update_category(
         resource_type="category",
         resource_id=str(cat.id),
         detail=f"Updated category: {cat.name}",
-        ip_address=getattr(getattr(request, "client", None), "host", None),
+        ip_address=get_request_ip(request),
     )
     return cat
 
@@ -147,6 +148,6 @@ def delete_category(
         resource_type="category",
         resource_id=category_pk_str,
         detail=f"Deleted category: {category_name}",
-        ip_address=getattr(getattr(request, "client", None), "host", None),
+        ip_address=get_request_ip(request),
     )
     return Message(detail=_t("deleted"))

@@ -70,6 +70,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_FORGOT: str = Field(default="5/minute")
     # Limiter storage. Blank means REDIS_URL, then CELERY_BROKER_URL, then memory:// (per worker).
     RATE_LIMIT_STORAGE_URI: str = ""
+    # Client IP = right-most X-Forwarded-For hop that is not a trusted proxy (utils/request_ip.py). Loopback,
+    # private, link-local and the Cloudflare ranges are always trusted; this adds extra proxy CIDRs
+    # (comma-separated). An invalid entry is logged and skipped.
+    TRUSTED_PROXY_CIDRS: str = Field(default="")
     E2E_SEED_ENABLED: bool = False
     DEV_LOG_REQUESTS: bool = False
     PRECHECK_ALLOW_TEST_BYPASS: bool = False

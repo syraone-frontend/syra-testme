@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from ...models import Exam, GradingScale, RoleEnum
 from ...schemas import GradingScaleBase, GradingScaleRead, Message
 from ...services.audit import write_audit_log
+from ...utils.request_ip import get_request_ip
 from ...services.sanitization import sanitize_plain_text
 from ...core.i18n import translate as _t
 from ..deps import get_db_dep, parse_uuid_param, require_permission
@@ -101,7 +102,7 @@ def create_scale(
         resource_type="grading_scale",
         resource_id=str(scale.id),
         detail=f"Created grading scale: {scale.name}",
-        ip_address=getattr(getattr(request, "client", None), "host", None),
+        ip_address=get_request_ip(request),
     )
     return scale
 
@@ -141,7 +142,7 @@ def update_scale(
         resource_type="grading_scale",
         resource_id=str(scale.id),
         detail=f"Updated grading scale: {scale.name}",
-        ip_address=getattr(getattr(request, "client", None), "host", None),
+        ip_address=get_request_ip(request),
     )
     return scale
 
@@ -174,6 +175,6 @@ def delete_scale(
         resource_type="grading_scale",
         resource_id=scale_pk_str,
         detail=f"Deleted grading scale: {scale_name}",
-        ip_address=getattr(getattr(request, "client", None), "host", None),
+        ip_address=get_request_ip(request),
     )
     return Message(detail=_t("deleted"))

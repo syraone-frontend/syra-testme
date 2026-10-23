@@ -3,7 +3,7 @@ import logging
 from limits import parse_many
 from slowapi import Limiter
 
-from ..utils.request_ip import get_request_ip
+from ..utils.request_ip import get_request_ip, trusted_proxy_networks
 from .config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -52,4 +52,5 @@ for _name in ("RATE_LIMIT_LOGIN", "RATE_LIMIT_REFRESH", "RATE_LIMIT_FORGOT"):
             _name,
             getattr(_settings, _name),
         )
+trusted_proxy_networks()  # parse TRUSTED_PROXY_CIDRS at startup: invalid entries are logged and skipped
 limiter = build_limiter(_storage_uri)
