@@ -13,7 +13,6 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
 import asyncio
 from datetime import datetime, timezone
 
@@ -254,7 +253,8 @@ if settings.DEV_LOG_REQUESTS:
     app.add_middleware(LogRequestsMiddleware)
 
 app.state.limiter = limiter
-app.add_middleware(SlowAPIMiddleware)
+# No SlowAPIMiddleware: the auth limits are enforced by @limiter.limit on sync routes (threadpool). The
+# middleware only re-probed a dead Redis with a blocking ping on the event loop, stalling every request.
 # Normalize path before CORS so preflights/post match expected route
 app.add_middleware(TrailingSlashNormalizeMiddleware)
 app.add_middleware(MaintenanceModeMiddleware)

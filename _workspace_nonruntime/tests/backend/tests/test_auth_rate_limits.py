@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -130,3 +132,32 @@ def test_limiter_keeps_working_when_redis_is_unreachable():
     assert [r.status_code for r in responses] == [200, 200, 429]
     assert responses[-1].json() == RATE_LIMIT_BODY
     assert responses[-1].headers["retry-after"] == "60"
+
+
+def test_dead_rate_limit_storage_is_never_probed_on_the_event_loop(client, monkeypatch):
+    # With Redis marked dead, slowapi re-probes it with a blocking storage.check() (1 s timeout
+    # on a hung Redis). That probe must never run on the event loop for routes that are not
+    # rate limited, and on limited (sync) routes it must run in the threadpool.
+    probes = []
+
+    def _recording_check():
+        try:
+            asyncio.get_running_loop()
+            probes.append("event-loop")
+        except RuntimeError:
+            probes.append("threadpool")
+        return False
+
+    monkeypatch.setattr(limiter, "_storage_dead", True)
+    monkeypatch.setattr(limiter._storage, "check", _recording_check)
+
+    for _ in range(3):
+        monkeypatch.setattr(limiter, "_Limiter__last_check_backend", 0.0)  # make the next probe due
+        monkeypatch.setattr(limiter, "_Limiter__check_backend_count", 0)
+        assert client.get("/api/version").status_code == 200
+    assert probes == []
+
+    monkeypatch.setattr(limiter, "_Limiter__last_check_backend", 0.0)
+    monkeypatch.setattr(limiter, "_Limiter__check_backend_count", 0)
+    assert client.post("/api/auth/login", json=UNKNOWN_LOGIN).status_code == 401
+    assert probes == ["threadpool"]
