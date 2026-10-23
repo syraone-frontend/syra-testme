@@ -890,20 +890,23 @@ class ReportService:
         return next_time <= current_time
 
     async def _run_report_schedule(self, schedule: ReportSchedule) -> dict[str, str]:
-        # Scope to the schedule owner's exams. A NULL owner (deleted user) matches no exam,
-        # so the report renders empty instead of leaking other owners' attempts.
-        owner_exam_ids = select(Exam.id).where(Exam.created_by_id == schedule.created_by_id)
-        attempts = self.repository.scalars(
-            select(Attempt)
-            .where(Attempt.exam_id.in_(owner_exam_ids))
-            .options(
-                joinedload(Attempt.exam),
-                joinedload(Attempt.user),
-                selectinload(Attempt.events),
-            )
-            .order_by(Attempt.created_at.desc())
-            .limit(50)
-        ).all()
+        # Scope to the schedule owner's exams. A schedule without an owner (deleted user) renders no
+        # attempts: `created_by_id == None` would compile to IS NULL and match every orphaned exam.
+        if schedule.created_by_id is None:
+            attempts = []
+        else:
+            owner_exam_ids = select(Exam.id).where(Exam.created_by_id == schedule.created_by_id)
+            attempts = self.repository.scalars(
+                select(Attempt)
+                .where(Attempt.exam_id.in_(owner_exam_ids))
+                .options(
+                    joinedload(Attempt.exam),
+                    joinedload(Attempt.user),
+                    selectinload(Attempt.events),
+                )
+                .order_by(Attempt.created_at.desc())
+                .limit(50)
+            ).all()
         renderers = {
             "attempt-summary": self._render_attempts_report,
             "risk-alerts": self._render_risk_alerts_report,

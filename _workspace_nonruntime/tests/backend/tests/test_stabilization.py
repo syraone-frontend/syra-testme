@@ -1976,7 +1976,10 @@ def test_run_report_schedule_scopes_attempts_to_owner(db, make_user, monkeypatch
 def test_run_report_schedule_empty_when_owner_has_no_exams(db, make_user, monkeypatch):
     captured = _capture_report_html(monkeypatch)
     learner = make_user(email="lc@example.com", name="Learner Charlie", user_id="LC1", role=RoleEnum.LEARNER)
-    _other, _exam, attempt = _owner_exam_with_attempt(db, make_user, tag="C", learner=learner)
+    _other, exam, attempt = _owner_exam_with_attempt(db, make_user, tag="C", learner=learner)
+    # Former owner deleted: ON DELETE SET NULL leaves an orphaned exam that still has an attempt.
+    exam.created_by_id = None
+    db.commit()
     empty_owner = make_user(email="empty@example.com", name="Empty Owner", user_id="EMP1", role=RoleEnum.ADMIN)
     orphan = ReportSchedule(name="Orphan", report_type="attempt-summary", created_by_id=None)
     empty = ReportSchedule(name="Empty", report_type="attempt-summary", created_by_id=empty_owner.id)
