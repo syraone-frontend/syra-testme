@@ -39,10 +39,13 @@ jobs:
       PRECHECK_ALLOW_TEST_BYPASS: "true"
     steps:
       - name: Free runner disk space
+        working-directory: /
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force
-          df -h /
+          # /tmp is quota-limited on the ubuntu26 image; keep pip's temp files on the runner disk.
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          df -h / /tmp "$RUNNER_TEMP"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -82,7 +85,9 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force
-          df -h /
+          # /tmp is quota-limited on the ubuntu26 image; keep pip's temp files on the runner disk.
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          df -h / /tmp "$RUNNER_TEMP"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -115,7 +120,9 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force
-          df -h /
+          # /tmp is quota-limited on the ubuntu26 image; keep pip's temp files on the runner disk.
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          df -h / /tmp "$RUNNER_TEMP"
       - uses: actions/checkout@v4
       - name: Build backend image
         run: docker build -f backend/Dockerfile .
