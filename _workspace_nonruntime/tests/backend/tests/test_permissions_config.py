@@ -391,9 +391,25 @@ def test_bootstrap_migration_never_overwrites_an_existing_row(db, existing_value
     assert _stored_permissions_value(db) == existing_value
 
 
-def test_bootstrap_migration_frozen_rows_match_the_current_defaults():
-    # The migration must not import the live constant, so a drift is caught here instead.
-    assert _load_bootstrap_migration().DEFAULT_PERMISSION_ROWS == deps.DEFAULT_PERMISSION_ROWS
+BOOTSTRAP_FROZEN_FEATURES = [
+    "View Dashboard", "Manage Users", "Create Tests", "Edit Tests", "Delete Tests", "Manage Categories",
+    "Manage Grading Scales", "Manage Question Pools", "Assign Schedules", "View Attempt Analysis", "Generate Reports",
+    "Take Tests", "View Own Attempts", "View Own Schedule", "View Audit Log", "Manage Roles", "System Settings",
+    "proctoring.admin",
+]
+
+
+def test_bootstrap_migration_frozen_rows_are_pinned_and_known_to_the_live_defaults():
+    # A migration's rows are frozen at its revision: a feature added to the live defaults later is filled in at
+    # runtime (merge_with_default_permission_rows), so the migration itself must never change to follow it.
+    frozen = _load_bootstrap_migration().DEFAULT_PERMISSION_ROWS
+
+    assert [row["feature"] for row in frozen] == BOOTSTRAP_FROZEN_FEATURES
+    for row in frozen:
+        assert set(row) == {"feature", "admin", "instructor", "learner"}
+        assert all(isinstance(row[role], bool) for role in ("admin", "instructor", "learner"))
+    live_features = {row["feature"] for row in deps.DEFAULT_PERMISSION_ROWS}
+    assert set(BOOTSTRAP_FROZEN_FEATURES) <= live_features
 
 
 # --- maintenance -------------------------------------------------------------------------
