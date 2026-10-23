@@ -31,7 +31,7 @@ from ...services.normalized_relations import (
     set_exam_proctoring,
     set_exam_runtime_settings,
 )
-from ...services.owner_nodes import resolve_owned_node
+from ...services.owner_nodes import ensure_owner_default_node, node_is_owned_by, resolve_owned_node
 from .enums import TestStatus, TestType
 
 
@@ -269,11 +269,22 @@ class TestRepository:
             self.db.scalars(select(Schedule.user_id).where(Schedule.exam_id == exam_id)).all()
         )
 
+    def duplicate_node_id(self, exam: Exam, actor_id: uuid.UUID | None) -> uuid.UUID:
+        """The copy stays on the source node only if the actor owns it; otherwise it goes to the actor's default node
+        (legacy tests can sit on another owner's node, and a copy is a new test)."""
+        if actor_id is None:
+            return exam.node_id
+        node = exam.node if exam.node is not None else self.db.get(Node, exam.node_id)
+        if node is not None and node_is_owned_by(self.db, node, actor_id):
+            return node.id
+        return ensure_owner_default_node(self.db, actor_id).id
+
     def duplicate_test(self, exam: Exam, actor_id: uuid.UUID | None) -> Exam:
         now = datetime.now(timezone.utc)
+        node_id = self.duplicate_node_id(exam, actor_id)
         duplicate = Exam(
-            node_id=exam.node_id,
-            title=self.next_duplicate_title(exam),
+            node_id=node_id,
+            title=self.next_duplicate_title(exam, node_id),
             description=exam.description,
             type=ExamType(exam.type.value),
             status=ExamStatus.CLOSED,
@@ -311,9 +322,9 @@ class TestRepository:
         self.db.flush()
         return duplicate
 
-    def next_duplicate_title(self, exam: Exam) -> str:
+    def next_duplicate_title(self, exam: Exam, node_id: uuid.UUID) -> str:
         existing_titles = set(
-            self.db.scalars(select(Exam.title).where(Exam.node_id == exam.node_id)).all()
+            self.db.scalars(select(Exam.title).where(Exam.node_id == node_id)).all()
         )
         base_title = f"{exam.title} (Copy)"
         if base_title not in existing_titles:

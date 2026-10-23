@@ -490,10 +490,16 @@ class TestService:
         request_ip: str | None,
     ) -> TestResponseDTO:
         exam = self._get_test_for_write_or_raise(test_id, actor=actor)
-        duplicate = self.repository.duplicate_test(exam, actor.id)
-        mutate_exam_admin_meta(duplicate, code=None, published_at=None, archived_at=None)
-        duplicate.updated_at = duplicate.created_at
-        self.repository.commit()
+        try:
+            duplicate = self.repository.duplicate_test(exam, actor.id)
+            mutate_exam_admin_meta(duplicate, code=None, published_at=None, archived_at=None)
+            duplicate.updated_at = duplicate.created_at
+            self.repository.commit()
+        except IntegrityError as exc:
+            self.repository.rollback()
+            if self._is_node_title_conflict(exc):
+                self._raise_node_title_conflict()
+            raise
         self.repository.refresh(duplicate)
         self._invalidate_test_list_cache()
         self._write_audit_log(

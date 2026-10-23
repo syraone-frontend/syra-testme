@@ -189,6 +189,57 @@ def test_duplicate_name_in_same_module_returns_409(client, db, admin_user, admin
     assert body["detail"] == "A test with this name already exists in this module"
 
 
+def _duplicate(client, headers, exam_id):
+    return client.post(f"/api/admin/tests/{exam_id}/duplicate", headers=headers)
+
+
+def test_duplicating_a_test_on_a_foreign_node_puts_the_copy_on_the_actor_default_node(
+    client, db, admin_user, admin_headers, make_user
+):
+    other_admin = _other_admin(make_user)
+    _, other_node = _course_with_node(db, other_admin, title="Foreign Seed Course")
+    exam = _legacy_exam_on_node(db, admin_user, other_node, title="Legacy On Foreign Node")
+
+    response = _duplicate(client, admin_headers, exam.id)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["node_id"] != str(other_node.id)
+    assert body["course_title"] == "General"
+    assert body["name"] == "Legacy On Foreign Node (Copy)"
+    db.expire_all()
+    copy = db.get(Exam, body["id"])
+    course = db.get(Node, copy.node_id).course
+    assert course.created_by_id == admin_user.id
+    assert [c.id for c in _default_courses(db, admin_user.id)] == [course.id]
+    assert db.get(Exam, exam.id).node_id == other_node.id  # the source test stays where it is
+
+
+def test_duplicating_a_test_on_an_owned_node_keeps_the_node(client, db, admin_user, admin_headers):
+    _, own_node = _course_with_node(db, admin_user, title="Own Duplicate Course")
+    exam = _legacy_exam_on_node(db, admin_user, own_node, title="Owned Original")
+
+    response = _duplicate(client, admin_headers, exam.id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["node_id"] == str(own_node.id)
+    assert response.json()["name"] == "Owned Original (Copy)"
+
+
+def test_duplicate_title_is_unique_in_the_module_the_copy_lands_in(client, db, admin_user, admin_headers, make_user):
+    other_admin = _other_admin(make_user)
+    _, other_node = _course_with_node(db, other_admin, title="Foreign Course For Titles")
+    exam = _legacy_exam_on_node(db, admin_user, other_node, title="Shared Title")
+    existing = _create_admin_test(client, admin_headers, name="Shared Title (Copy)")
+    assert existing.status_code == 201, existing.text
+
+    response = _duplicate(client, admin_headers, exam.id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["node_id"] == existing.json()["node_id"]
+    assert response.json()["name"] == "Shared Title (Copy 2)"
+
+
 def test_legacy_exam_create_without_node_uses_actor_default_course(client, db, admin_user, admin_headers, make_user):
     other_admin = _other_admin(make_user)
     _, other_node = _course_with_node(db, other_admin, title="Older Foreign Course")
