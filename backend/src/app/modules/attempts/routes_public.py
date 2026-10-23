@@ -298,6 +298,15 @@ def _certificate_decision(
             "block_reason": "Awaiting answer review",
         }
 
+    if attempt.score is None:
+        return {
+            "eligible": False,
+            "issue_rule": issue_rule,
+            "review_status": None,
+            "reviewed_at": None,
+            "block_reason": "Awaiting score",
+        }
+
     if exam.passing_score is not None and attempt.score is not None and attempt.score < exam.passing_score:
         return {
             "eligible": False,
@@ -391,6 +400,11 @@ def _certificate_decisions_by_attempt(
 
         if attempt.id in pending_manual_review_ids:
             result["block_reason"] = "Awaiting answer review"
+            results[attempt.id] = result
+            continue
+
+        if attempt.score is None:
+            result["block_reason"] = "Awaiting score"
             results[attempt.id] = result
             continue
 

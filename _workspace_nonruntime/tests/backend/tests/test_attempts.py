@@ -4,6 +4,7 @@ import time
 
 from sqlalchemy import func, select
 
+import src.app.modules.attempts.routes_public as attempts_routes
 import src.app.modules.proctoring.routes_public as proctoring_routes
 from src.app.core.config import get_settings
 from src.app.core.security import create_access_token
@@ -11,6 +12,7 @@ from src.app.models import (
     AccessMode,
     Attempt,
     AttemptAnswer,
+    AttemptStatus,
     Course,
     CourseStatus,
     Exam,
@@ -765,3 +767,83 @@ def test_get_user_still_404_for_scheduled_only_learner(client, admin_headers, ma
     assert str(learner.id) in {item["id"] for item in listed.json()["items"]}
 
     assert client.get(f"/api/users/{learner.id}", headers=admin_headers).status_code == 404
+
+
+def _certified_exam(client, admin_headers, db, *, passing_score=None, title="Certificate Test"):
+    exam, question = _create_open_exam(client, admin_headers, title=title)
+    row = db.get(Exam, exam["id"])
+    row.certificate = {"title": "Certificate of Completion"}
+    row.passing_score = passing_score
+    db.add(row)
+    db.commit()
+    return row, question
+
+
+def _insert_submitted_attempt(db, exam, user, score):
+    attempt = Attempt(
+        exam_id=exam.id,
+        user_id=user.id,
+        status=AttemptStatus.SUBMITTED,
+        score=score,
+        started_at=datetime.now(timezone.utc) - timedelta(minutes=10),
+        submitted_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+    )
+    db.add(attempt)
+    db.commit()
+    db.refresh(attempt)
+    return attempt
+
+
+def test_certificate_decision_blocks_null_score(client, admin_headers, learner_user, db):
+    exam, _question = _certified_exam(client, admin_headers, db)
+    unscored = _insert_submitted_attempt(db, exam, learner_user, None)
+    scored = _insert_submitted_attempt(db, exam, learner_user, 80.0)
+
+    blocked = attempts_routes._certificate_decision(unscored, db=db)
+    assert blocked["eligible"] is False
+    assert blocked["block_reason"] == "Awaiting score"
+    assert attempts_routes._certificate_decision(scored, db=db)["eligible"] is True
+
+
+def test_certificate_decisions_by_attempt_blocks_null_score(client, admin_headers, learner_user, db):
+    exam, _question = _certified_exam(client, admin_headers, db)
+    unscored = _insert_submitted_attempt(db, exam, learner_user, None)
+    scored = _insert_submitted_attempt(db, exam, learner_user, 80.0)
+
+    decisions = attempts_routes._certificate_decisions_by_attempt([unscored, scored], db=db)
+    assert decisions[unscored.id]["eligible"] is False
+    assert decisions[unscored.id]["block_reason"] == "Awaiting score"
+    assert decisions[scored.id]["eligible"] is True
+
+
+def test_certificate_not_eligible_when_score_is_null(client, admin_headers, learner_headers, learner_user, db):
+    exam, _question = _certified_exam(client, admin_headers, db, passing_score=60)
+    attempt = _insert_submitted_attempt(db, exam, learner_user, None)
+
+    read = client.get(f"/api/attempts/{attempt.id}", headers=admin_headers)
+    assert read.status_code == 200, read.text
+    assert read.json()["certificate_eligible"] is False
+    assert read.json()["certificate_block_reason"] == "Awaiting score"
+
+    listed = client.get("/api/attempts/", headers=admin_headers)
+    assert listed.status_code == 200, listed.text
+    item = next(i for i in listed.json()["items"] if i["id"] == str(attempt.id))
+    assert item["certificate_eligible"] is False
+    assert item["certificate_block_reason"] == "Awaiting score"
+
+    download = client.get(f"/api/attempts/{attempt.id}/certificate", headers=learner_headers)
+    assert download.status_code == 400
+    assert download.json() == {"detail": "Awaiting score"}
+
+
+def test_certificate_still_eligible_for_zero_score_without_pass_mark(
+    client, admin_headers, learner_headers, learner_user, db
+):
+    exam, _question = _certified_exam(client, admin_headers, db, passing_score=None)
+    attempt = _insert_submitted_attempt(db, exam, learner_user, 0.0)
+
+    read = client.get(f"/api/attempts/{attempt.id}", headers=admin_headers)
+    assert read.status_code == 200, read.text
+    assert read.json()["certificate_eligible"] is True
+    assert read.json()["certificate_block_reason"] is None
+    assert client.get(f"/api/attempts/{attempt.id}/certificate", headers=learner_headers).status_code == 200
