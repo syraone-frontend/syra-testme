@@ -130,7 +130,8 @@ jobs:
 
             echo ">>> Running deploy script..."
             export SYRA_SEED_DEMO_DATA=0
-            export SYRA_SEED_LOGIN_USERS=1
+            # Production never creates or re-activates the default demo accounts (audit: backend/scripts/report_demo_accounts.py).
+            export SYRA_SEED_LOGIN_USERS=0
             export SYRA_FRONTEND_URL="https://varexam.zedny.ai"
             export SYRA_BACKEND_URL="https://varexam.zedny.ai/api"
             export SYRA_PROCTORING_VIDEO_STORAGE_PROVIDER="vimeo"

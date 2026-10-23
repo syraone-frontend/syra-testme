@@ -202,3 +202,81 @@ def test_seed_demo_data_still_seeds_the_bundled_database():
 
     assert "refusing" not in output
     assert "scripts/seed_mass_data.py" in output
+
+
+def _run_function(name: str, body: str, env: dict[str, str]) -> subprocess.CompletedProcess:
+    """Run one function of setup-linux.sh with log/compose stubbed; compose prints its argv and the variables it was given."""
+    script = (REPO_ROOT / SETUP_SCRIPT).read_text(encoding="utf-8")
+    function = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", script, re.S | re.M)
+    assert function, f"{name}() not found in setup-linux.sh"
+    harness = (
+        "set -euo pipefail\n"
+        "log() { printf '[setup-linux] %s\\n' \"$*\"; }\n"
+        "compose() { printf 'COMPOSE %s\\n' \"$*\"; "
+        "for v in SYRA_RESET_LOGIN_PASSWORDS SYRA_ADMIN_PASSWORD SYRA_INSTRUCTOR_PASSWORD SYRA_STUDENT_PASSWORD "
+        "SYRA_FRANCPHONE_PASSWORD; do printf 'ENV %s=%s\\n' \"$v\" \"${!v-<unset>}\"; done; }\n"
+        f"{body}\n"
+        f"{function.group(0)}\n"
+        f"{name}\n"
+    )
+    full_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C", **env}
+    return subprocess.run(["bash", "-c", harness], env=full_env, capture_output=True, text=True, timeout=30, check=False)
+
+
+def test_seed_login_users_passes_passwords_by_name_only():
+    secrets = {
+        "SYRA_FRANCPHONE_PASSWORD": "francphone-secret-9",
+    }
+    result = _run_function(
+        "seed_login_users",
+        "REPO_ROOT=/repo SEED_LOGIN_USERS=1 RUN_LOCAL_DB=0 RESET_LOGIN_PASSWORDS=0 "
+        "ADMIN_PASSWORD=admin-secret-1 INSTRUCTOR_PASSWORD=instructor-secret-2 STUDENT_PASSWORD=student-secret-3",
+        secrets,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    argv_line = next(line for line in result.stdout.splitlines() if line.startswith("COMPOSE "))
+    for secret in ("admin-secret-1", "instructor-secret-2", "student-secret-3", "francphone-secret-9"):
+        assert secret not in argv_line
+    for name in (
+        "SYRA_RESET_LOGIN_PASSWORDS", "SYRA_ADMIN_PASSWORD", "SYRA_INSTRUCTOR_PASSWORD", "SYRA_STUDENT_PASSWORD",
+        "SYRA_FRANCPHONE_PASSWORD",
+    ):
+        assert f"-e {name} " in argv_line + " "  # by name, no "=value"
+    assert "ENV SYRA_ADMIN_PASSWORD=admin-secret-1" in result.stdout  # the value travels in the environment
+    assert "ENV SYRA_FRANCPHONE_PASSWORD=francphone-secret-9" in result.stdout
+    assert "ENV SYRA_RESET_LOGIN_PASSWORDS=0" in result.stdout
+    assert "scripts/ensure_login_users.py" in argv_line
+
+
+def test_production_has_no_default_login_passwords(tmp_path):
+    repo = _repo_copy(tmp_path)
+    script = (repo / SETUP_SCRIPT).read_text(encoding="utf-8")
+
+    block = re.search(r'if \[\[ "\$RUN_LOCAL_DB" == "1" \]\]; then\n  ADMIN_PASSWORD=.*?^fi\n', script, re.S | re.M)
+    assert block, "password defaults block not found"
+    for env in ({"RUN_LOCAL_DB": "0"}, {"RUN_LOCAL_DB": "1"}):
+        harness = f"set -u\n{block.group(0)}printf '%s|%s|%s' \"$ADMIN_PASSWORD\" \"$INSTRUCTOR_PASSWORD\" \"$STUDENT_PASSWORD\"\n"
+        result = subprocess.run(
+            ["bash", "-c", harness],
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **env},
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        expected = "Admin1234!|Instructor1234!|Student1234!" if env["RUN_LOCAL_DB"] == "1" else "||"
+        assert result.stdout == expected, result.stderr
+
+
+def test_final_banner_prints_default_passwords_only_for_the_local_database():
+    body = (
+        "SEED_LOGIN_USERS=0 RESET_LOGIN_PASSWORDS=0 "
+        "ADMIN_PASSWORD=Admin1234! INSTRUCTOR_PASSWORD=Instructor1234! STUDENT_PASSWORD=Student1234!"
+    )
+    local = _run_function("login_users_banner", f"{body} RUN_LOCAL_DB=1", {})
+    production = _run_function("login_users_banner", f"{body} RUN_LOCAL_DB=0", {})
+
+    assert local.returncode == 0 and production.returncode == 0, local.stderr + production.stderr
+    assert "admin@example.com / Admin1234!" in local.stdout
+    for default in ("Admin1234!", "Instructor1234!", "Student1234!", "admin@example.com"):
+        assert default not in production.stdout
+    assert "SYRA_SEED_LOGIN_USERS=0" in production.stdout
+    assert "report_demo_accounts.py" in production.stdout

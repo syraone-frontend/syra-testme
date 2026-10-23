@@ -80,6 +80,7 @@ Environment overrides:
 - SYRA_ADMIN_PASSWORD
 - SYRA_INSTRUCTOR_PASSWORD
 - SYRA_STUDENT_PASSWORD
+- SYRA_FRANCPHONE_PASSWORD
 EOF
 }
 
@@ -377,13 +378,22 @@ seed_login_users() {
   fi
 
   log "Ensuring standard login users exist."
-  if compose run --rm -T \
-    -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" \
-    -e SYRA_RESET_LOGIN_PASSWORDS="$RESET_LOGIN_PASSWORDS" \
-    -e SYRA_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
-    -e SYRA_INSTRUCTOR_PASSWORD="$INSTRUCTOR_PASSWORD" \
-    -e SYRA_STUDENT_PASSWORD="$STUDENT_PASSWORD" \
-    backend python scripts/ensure_login_users.py; then
+  # Passwords reach the container by variable NAME only (-e NAME), so values never appear in docker's argv or in a log.
+  if (
+    export SYRA_RESET_LOGIN_PASSWORDS="$RESET_LOGIN_PASSWORDS"
+    export SYRA_ADMIN_PASSWORD="$ADMIN_PASSWORD"
+    export SYRA_INSTRUCTOR_PASSWORD="$INSTRUCTOR_PASSWORD"
+    export SYRA_STUDENT_PASSWORD="$STUDENT_PASSWORD"
+    export SYRA_FRANCPHONE_PASSWORD="${SYRA_FRANCPHONE_PASSWORD:-}"
+    compose run --rm -T \
+      -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" \
+      -e SYRA_RESET_LOGIN_PASSWORDS \
+      -e SYRA_ADMIN_PASSWORD \
+      -e SYRA_INSTRUCTOR_PASSWORD \
+      -e SYRA_STUDENT_PASSWORD \
+      -e SYRA_FRANCPHONE_PASSWORD \
+      backend python scripts/ensure_login_users.py
+  ); then
     return
   fi
 
@@ -394,6 +404,27 @@ seed_login_users() {
   fi
 
   die "Standard login-user seed failed."
+}
+
+login_users_banner() {
+  if [[ "$RUN_LOCAL_DB" == "1" ]]; then
+    cat <<BANNER
+Standard login users are managed by:
+  SYRA_SEED_LOGIN_USERS=${SEED_LOGIN_USERS}
+  SYRA_RESET_LOGIN_PASSWORDS=${RESET_LOGIN_PASSWORDS}
+
+Default login passwords when accounts are created or reset:
+  admin@example.com / ${ADMIN_PASSWORD}
+  instructor@example.com / ${INSTRUCTOR_PASSWORD}
+  student1@example.com / ${STUDENT_PASSWORD}
+  student2@example.com / ${STUDENT_PASSWORD}
+BANNER
+  else
+    # Never print passwords here: production has no default ones.
+    cat <<BANNER
+Standard login users: SYRA_SEED_LOGIN_USERS=${SEED_LOGIN_USERS} (production never creates accounts with default passwords or re-activates accounts; audit with backend/scripts/report_demo_accounts.py)
+BANNER
+  fi
 }
 
 preflight_memory_warning() {
@@ -760,9 +791,16 @@ else
 fi
 
 SEED_FORCE="${SYRA_SEED_FORCE:-0}"
-ADMIN_PASSWORD="${SYRA_ADMIN_PASSWORD:-Admin1234!}"
-INSTRUCTOR_PASSWORD="${SYRA_INSTRUCTOR_PASSWORD:-Instructor1234!}"
-STUDENT_PASSWORD="${SYRA_STUDENT_PASSWORD:-Student1234!}"
+if [[ "$RUN_LOCAL_DB" == "1" ]]; then
+  ADMIN_PASSWORD="${SYRA_ADMIN_PASSWORD:-Admin1234!}"
+  INSTRUCTOR_PASSWORD="${SYRA_INSTRUCTOR_PASSWORD:-Instructor1234!}"
+  STUDENT_PASSWORD="${SYRA_STUDENT_PASSWORD:-Student1234!}"
+else
+  # Production has no defaults: ensure_login_users.py creates an account there only for an explicit strong password.
+  ADMIN_PASSWORD="${SYRA_ADMIN_PASSWORD:-}"
+  INSTRUCTOR_PASSWORD="${SYRA_INSTRUCTOR_PASSWORD:-}"
+  STUDENT_PASSWORD="${SYRA_STUDENT_PASSWORD:-}"
+fi
 DB_MIGRATION_TIMEOUT_SECONDS="${SYRA_DB_MIGRATION_TIMEOUT_SECONDS:-360}"
 BACKEND_HEALTH_TIMEOUT_SECONDS="${SYRA_BACKEND_HEALTH_TIMEOUT_SECONDS:-240}"
 FRONTEND_HEALTH_TIMEOUT_SECONDS="${SYRA_FRONTEND_HEALTH_TIMEOUT_SECONDS:-120}"
@@ -1024,6 +1062,8 @@ else
   STOP_CMD="docker compose -f docker-compose.yml down"
 fi
 
+LOGIN_USERS_BANNER="$(login_users_banner)"
+
 cat <<EOF
 
 App: ${FRONTEND_URL}
@@ -1031,15 +1071,7 @@ Login: ${LOGIN_URL}
 API health: ${API_HEALTH_URL}
 DB health: ${DB_HEALTH_URL}
 
-Standard login users are managed by:
-  SYRA_SEED_LOGIN_USERS=${SEED_LOGIN_USERS}
-  SYRA_RESET_LOGIN_PASSWORDS=${RESET_LOGIN_PASSWORDS}
-
-Default login passwords when accounts are created or reset:
-  admin@example.com / ${ADMIN_PASSWORD}
-  instructor@example.com / ${INSTRUCTOR_PASSWORD}
-  student1@example.com / ${STUDENT_PASSWORD}
-  student2@example.com / ${STUDENT_PASSWORD}
+${LOGIN_USERS_BANNER}
 
 Stop the stack with:
   ${STOP_CMD}
