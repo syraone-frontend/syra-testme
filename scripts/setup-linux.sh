@@ -74,6 +74,7 @@ Environment overrides:
 - SYRA_WORKERS
 - SYRA_SEED_DEMO_DATA=0|1
 - SYRA_SEED_FORCE=0|1
+- SYRA_SEED_ALLOW_REMOTE_DB=0|1 (seed demo data into an external database; disposable databases only)
 - SYRA_SEED_LOGIN_USERS=0|1
 - SYRA_RESET_LOGIN_PASSWORDS=0|1
 - SYRA_ADMIN_PASSWORD
@@ -356,11 +357,16 @@ seed_demo_data() {
     return
   fi
 
+  if [[ "$RUN_LOCAL_DB" == "0" && "${SYRA_SEED_ALLOW_REMOTE_DB:-0}" != "1" ]]; then
+    log "WARNING: refusing to seed demo data into the external database (set SYRA_SEED_ALLOW_REMOTE_DB=1 only for a disposable database)."
+    return
+  fi
+
   log "Seeding demo data."
   if [[ "$SEED_FORCE" == "1" ]]; then
-    compose run --rm -T -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" backend python scripts/seed_mass_data.py --force
+    compose run --rm -T -e SYRA_SEED_ALLOW_REMOTE_DB -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" backend python scripts/seed_mass_data.py --force
   else
-    compose run --rm -T -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" backend python scripts/seed_mass_data.py
+    compose run --rm -T -e SYRA_SEED_ALLOW_REMOTE_DB -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" backend python scripts/seed_mass_data.py
   fi
 }
 

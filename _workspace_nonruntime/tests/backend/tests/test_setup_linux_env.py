@@ -6,6 +6,7 @@ in case that ever changes.
 """
 import os
 import platform
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -154,3 +155,50 @@ def test_production_mode_marks_app_env_and_disables_bypass(tmp_path):
 
     stack = SimpleNamespace(APP_ENV=container["APP_ENV"], DATABASE_URL=container["DATABASE_URL"])
     assert is_production_like(stack) is True
+
+
+def _run_seed_demo_data(*, run_local_db: str, force: str = "0", allow_remote_db: str | None = None) -> str:
+    """Run only the seed_demo_data function from setup-linux.sh, with log/compose stubbed, and return its output."""
+    script = (REPO_ROOT / SETUP_SCRIPT).read_text(encoding="utf-8")
+    function = re.search(r"^seed_demo_data\(\) \{\n.*?^\}\n", script, re.S | re.M)
+    assert function, "seed_demo_data() not found in setup-linux.sh"
+    harness = (
+        "set -euo pipefail\n"
+        "log() { printf '[setup-linux] %s\\n' \"$*\"; }\n"
+        "compose() { printf 'COMPOSE %s\\n' \"$*\"; }\n"
+        f"REPO_ROOT=/repo SEED_DEMO_DATA=1 SEED_FORCE={force} RUN_LOCAL_DB={run_local_db}\n"
+        f"{function.group(0)}\n"
+        "seed_demo_data\n"
+    )
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C"}
+    if allow_remote_db is not None:
+        env["SYRA_SEED_ALLOW_REMOTE_DB"] = allow_remote_db
+    result = subprocess.run(["bash", "-c", harness], env=env, capture_output=True, text=True, timeout=30, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+@pytest.mark.parametrize("allow_remote_db", [None, "0", ""])
+def test_seed_demo_data_skips_an_external_database_without_the_override(allow_remote_db):
+    output = _run_seed_demo_data(run_local_db="0", allow_remote_db=allow_remote_db)
+
+    assert "WARNING: refusing to seed demo data into the external database" in output
+    assert "SYRA_SEED_ALLOW_REMOTE_DB=1" in output
+    assert "COMPOSE" not in output
+
+
+@pytest.mark.parametrize("force", ["0", "1"])
+def test_seed_demo_data_seeds_an_external_database_only_with_the_override(force):
+    output = _run_seed_demo_data(run_local_db="0", force=force, allow_remote_db="1")
+
+    assert "refusing" not in output
+    assert "COMPOSE run --rm -T -e SYRA_SEED_ALLOW_REMOTE_DB " in output  # name only: the value is never inlined
+    assert "scripts/seed_mass_data.py" in output
+    assert output.rstrip().endswith("--force") is (force == "1")
+
+
+def test_seed_demo_data_still_seeds_the_bundled_database():
+    output = _run_seed_demo_data(run_local_db="1")
+
+    assert "refusing" not in output
+    assert "scripts/seed_mass_data.py" in output
