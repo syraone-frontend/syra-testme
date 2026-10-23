@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DataError, OperationalError
 
 from src.app.models import (
     AuditLog,
@@ -157,7 +157,7 @@ def test_dry_run_is_read_only_and_reports_plan(session_factory, db, world, capsy
     assert _state(db) == before
 
 
-def test_dry_run_runs_in_a_read_only_transaction(session_factory, db, world, monkeypatch):
+def test_dry_run_runs_in_a_read_only_transaction(session_factory, db, world, monkeypatch, capsys):
     before = _state(db)
 
     def sneaky_plan(session, tag, extra_ids=(), **kwargs):
@@ -165,10 +165,10 @@ def test_dry_run_runs_in_a_read_only_transaction(session_factory, db, world, mon
 
     monkeypatch.setattr(seed_cleanup, "build_plan", sneaky_plan)
 
-    with pytest.raises(DBAPIError) as raised:
-        seed_cleanup.main(["--tag", T], session_factory=session_factory)
+    code = seed_cleanup.main(["--tag", T], session_factory=session_factory)
 
-    assert "read-only" in str(raised.value).lower()
+    assert code == 2   # Postgres rejected the write; the run ends with a summary, not a traceback
+    assert "read-only" in capsys.readouterr().err.lower()
     assert _state(db) == before
 
 
@@ -364,6 +364,64 @@ def test_apply_fails_fast_on_a_lock_wait(session_factory, db, world, monkeypatch
 
     assert code == 2
     assert "ABORTED" in capsys.readouterr().err
+    assert _state(db) == before
+
+
+@pytest.mark.parametrize(
+    "error, summary",
+    [
+        (DataError("UPDATE", {}, Exception("value too long for type character varying(255)")),
+         "value too long for type character varying(255)"),
+        (RuntimeError("unexpected state"), "RuntimeError: unexpected state"),
+    ],
+    ids=["DataError", "RuntimeError"],
+)
+def test_apply_unexpected_error_rolls_back_and_exits_2_with_a_summary(
+    session_factory, db, world, monkeypatch, capsys, error, summary
+):
+    before = _state(db)
+    original = seed_cleanup.apply_plan
+
+    def apply_then_fail(session, plan):
+        original(session, plan)   # the changes are made in the transaction, then the run fails
+        raise error
+
+    monkeypatch.setattr(seed_cleanup, "apply_plan", apply_then_fail)
+
+    code = seed_cleanup.main(["--tag", T, "--apply"], session_factory=session_factory)
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "ABORTED, rolled back" in err and summary in err
+    assert "Traceback" not in err
+    assert _state(db) == before
+
+
+def test_dry_run_database_error_exits_2_with_a_summary(session_factory, db, world, monkeypatch, capsys):
+    def timed_out(*args, **kwargs):
+        raise OperationalError("SELECT", {}, Exception("canceling statement due to statement timeout"))
+
+    monkeypatch.setattr(seed_cleanup, "build_plan", timed_out)
+
+    code = seed_cleanup.main(["--tag", T], session_factory=session_factory)
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "ABORTED" in err and "canceling statement due to statement timeout" in err
+
+
+def test_apply_ctrl_c_rolls_back_and_re_raises(session_factory, db, world, monkeypatch):
+    before = _state(db)
+    original = seed_cleanup.apply_plan
+
+    def apply_then_interrupt(session, plan):
+        original(session, plan)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(seed_cleanup, "apply_plan", apply_then_interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        seed_cleanup.main(["--tag", T, "--apply"], session_factory=session_factory)
     assert _state(db) == before
 
 

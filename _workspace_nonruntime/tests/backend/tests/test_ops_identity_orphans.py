@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import DataError, OperationalError
 
 import src.app.services.attempt_lifecycle as lifecycle
 from src.app.models import (
@@ -238,16 +238,16 @@ def test_dry_run_is_read_only(session_factory, db, world, capsys):
     assert before == (_attempt_ids(session_factory), _count(session_factory, ProctoringEvent), _count(session_factory, AuditLog))
 
 
-def test_dry_run_runs_in_a_read_only_transaction(session_factory, world, monkeypatch):
+def test_dry_run_runs_in_a_read_only_transaction(session_factory, world, monkeypatch, capsys):
     def sneaky_plan(session, since):
         session.execute(update(Attempt).values(score=100.0))
 
     monkeypatch.setattr(repair, "build_plan", sneaky_plan)
 
-    with pytest.raises(DBAPIError) as raised:
-        repair.main(["--since", SINCE], session_factory=session_factory)
+    code = repair.main(["--since", SINCE], session_factory=session_factory)
 
-    assert "read-only" in str(raised.value).lower()
+    assert code == 2   # Postgres rejected the write; the run ends with a summary, not a traceback
+    assert "read-only" in capsys.readouterr().err.lower()
     with session_factory() as session:
         assert session.scalar(select(func.max(Attempt.score))) == 0.0
 
@@ -399,6 +399,98 @@ def test_apply_stops_on_a_database_error_and_keeps_every_removal_complete(
     rerun = ["--since", SINCE, "--apply", "--backup-json", str(tmp_path / "rerun.json")]
     assert repair.main(rerun, session_factory=session_factory) == 0
     assert _attempt_ids(session_factory) == world.untouched
+
+
+@pytest.mark.parametrize(
+    "error, summary",
+    [
+        (DataError("DELETE", {}, Exception("invalid input value")), "invalid input value"),
+        (RuntimeError("unexpected state"), "RuntimeError: unexpected state"),
+    ],
+    ids=["DataError", "RuntimeError"],
+)
+def test_apply_unexpected_error_exits_2_with_a_summary_and_the_removals_so_far(
+    session_factory, world, tmp_path, capsys, monkeypatch, error, summary
+):
+    original = lifecycle.remove_unverified_attempt
+    calls = []
+
+    def fail_on_second(db, attempt, **kwargs):
+        calls.append(attempt.id)
+        if len(calls) == 2:
+            raise error
+        return original(db, attempt, **kwargs)
+
+    monkeypatch.setattr(lifecycle, "remove_unverified_attempt", fail_on_second)
+
+    code = repair.main(
+        ["--since", SINCE, "--apply", "--backup-json", str(tmp_path / "backup.json")], session_factory=session_factory
+    )
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "ABORTED" in err and summary in err
+    assert "Traceback" not in err
+    first, second = calls
+    assert f"removed {first}" in err                     # what was removed so far
+    remaining = _attempt_ids(session_factory)
+    assert first not in remaining and second in remaining
+    assert [log.resource_id for log in _removal_logs(session_factory)] == [str(first)]
+    with session_factory() as session:                   # nothing half-written: the failed attempt is whole
+        assert session.scalar(select(func.count()).select_from(ProctoringEvent).where(ProctoringEvent.attempt_id == second)) == 1
+
+
+def test_apply_error_while_planning_exits_2_and_removes_nothing(session_factory, world, tmp_path, capsys, monkeypatch):
+    def broken_plan(*args, **kwargs):
+        raise DataError("SELECT", {}, Exception("invalid input syntax"))
+
+    monkeypatch.setattr(repair, "build_plan", broken_plan)
+    backup = tmp_path / "backup.json"
+
+    code = repair.main(["--since", SINCE, "--apply", "--backup-json", str(backup)], session_factory=session_factory)
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "ABORTED" in err and "invalid input syntax" in err
+    assert "removed 0 of" in err
+    assert not backup.exists()
+    assert _attempt_ids(session_factory) == world.orphans | world.untouched
+    assert _removal_logs(session_factory) == []
+
+
+def test_dry_run_database_error_exits_2_with_a_summary(session_factory, world, monkeypatch, capsys):
+    def timed_out(*args, **kwargs):
+        raise OperationalError("SELECT", {}, Exception("canceling statement due to statement timeout"))
+
+    monkeypatch.setattr(repair, "build_plan", timed_out)
+
+    code = repair.main(["--since", SINCE], session_factory=session_factory)
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "ABORTED" in err and "canceling statement due to statement timeout" in err
+
+
+def test_apply_ctrl_c_re_raises_and_keeps_every_removal_complete(session_factory, world, tmp_path, monkeypatch):
+    original = lifecycle.remove_unverified_attempt
+    calls = []
+
+    def interrupt_on_second(db, attempt, **kwargs):
+        calls.append(attempt.id)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        return original(db, attempt, **kwargs)
+
+    monkeypatch.setattr(lifecycle, "remove_unverified_attempt", interrupt_on_second)
+
+    with pytest.raises(KeyboardInterrupt):
+        repair.main(
+            ["--since", SINCE, "--apply", "--backup-json", str(tmp_path / "backup.json")], session_factory=session_factory
+        )
+    first, second = calls
+    remaining = _attempt_ids(session_factory)
+    assert first not in remaining and second in remaining
+    assert [log.resource_id for log in _removal_logs(session_factory)] == [str(first)]
 
 
 def test_apply_frees_the_attempt_slot(

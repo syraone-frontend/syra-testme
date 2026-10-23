@@ -27,7 +27,9 @@ A dry run (the default) plans inside a READ ONLY transaction, so Postgres reject
 3. a final read-only check confirms that no removed attempt is left.
 
 Exit codes: 0 done (or nothing to do), 1 usage error, 2 aborted: nothing was removed before a backup/plan problem,
-or the run stopped/skipped something (the output says what was removed and what was not).
+or the run stopped/skipped something (the output says what was removed and what was not). Any database error (or
+RuntimeError) in the dry run or the apply ends with status 2 and a one-line summary, never a traceback. Ctrl-C rolls
+back the current transaction and re-raises KeyboardInterrupt; every removal committed before it is complete.
 """
 from __future__ import annotations
 
@@ -44,7 +46,7 @@ from typing import Any, Callable, Sequence
 
 from sqlalchemy import exists, func, select
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, selectinload
 
 from ..models import Attempt, AttemptAnswer, AttemptStatus, ProctoringEvent, User
@@ -463,6 +465,9 @@ def _run_dry(session_factory, since: datetime, backup_path: str | None) -> int:
             begin_read_only(db)  # must be the first statement of the transaction
             set_local_timeouts(db)
             plan = build_plan(db, since)
+        except (DBAPIError, RuntimeError) as exc:
+            print(f"ABORTED: the dry run stopped, nothing was changed: {db_error_summary(exc)}", file=sys.stderr)
+            return EXIT_ABORTED
         finally:
             db.rollback()
     if plan.items:
@@ -491,6 +496,7 @@ def _run_apply(session_factory, since: datetime, backup_path: str) -> int:
     removed: list[PlanItem] = []
     skipped: list[tuple[PlanItem, str]] = []
     gone: list[PlanItem] = []
+    plan: RepairPlan | None = None
     with session_factory() as db:
         try:
             set_local_timeouts(db)
@@ -513,7 +519,7 @@ def _run_apply(session_factory, since: datetime, backup_path: str) -> int:
             for item in plan.items:
                 try:
                     outcome = remove_one(db, item, since, now)
-                except (OperationalError, IntegrityError) as exc:
+                except (DBAPIError, RuntimeError) as exc:
                     db.rollback()
                     _report_apply(removed, skipped, gone, len(plan.items), stream=sys.stderr)
                     return _abort(db, f"{db_error_summary(exc)} while removing attempt {item.attempt_id}; "
@@ -532,7 +538,12 @@ def _run_apply(session_factory, since: datetime, backup_path: str) -> int:
             if left:
                 _report_apply(removed, skipped, gone, len(plan.items), stream=sys.stderr)
                 return _abort(db, f"verification failed, {left} removed attempt(s) still exist")
-        except BaseException:
+        except (DBAPIError, RuntimeError) as exc:   # while planning, writing the backup or verifying
+            db.rollback()
+            _report_apply(removed, skipped, gone, len(plan.items) if plan else 0, stream=sys.stderr)
+            done = "nothing was removed" if not removed else "the attempts listed above were removed completely"
+            return _abort(db, f"{db_error_summary(exc)}; {done}, nothing else was changed. Run it again to finish.")
+        except BaseException:   # Ctrl-C: roll back, then let KeyboardInterrupt end the run
             db.rollback()
             raise
 

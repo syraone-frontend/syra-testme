@@ -10,8 +10,9 @@ Hides the seed content from learners without deleting anything:
 A dry run (the default) builds the plan inside a READ ONLY transaction, so Postgres rejects any write. With
 --apply the plan is built again inside one read-write transaction after the affected rows are locked, the
 changes are made, the result is verified, and only then committed. A plan that changed between the first look
-and the lock, a failed verification, a lock timeout or a constraint violation rolls everything back and
-exits with status 2.
+and the lock, a failed verification, a lock timeout, a constraint violation or any other database error rolls
+everything back and exits with status 2 with a one-line summary. A database error during the dry run also exits
+with status 2. Ctrl-C rolls back and re-raises KeyboardInterrupt.
 
 Exit codes: 0 done (or nothing to do), 1 usage error (bad --tag, unknown --survey-id), 2 aborted and rolled back.
 """
@@ -26,7 +27,7 @@ from datetime import datetime, timezone
 from typing import Callable, Sequence
 
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from ..models import (
@@ -865,6 +866,9 @@ def _run_dry(session_factory, tag: str, extra_ids: list[uuid.UUID], publish_gene
             begin_read_only(db)  # must be the first statement of the transaction
             set_local_timeouts(db)
             plan = build_plan(db, tag, extra_ids, publish_general=publish_general)
+        except (DBAPIError, RuntimeError) as exc:
+            print(f"ABORTED: the dry run stopped, nothing was changed: {db_error_summary(exc)}", file=sys.stderr)
+            return EXIT_ABORTED
         finally:
             db.rollback()
     if plan.missing_survey_ids:
@@ -912,9 +916,9 @@ def _run_apply(session_factory, tag: str, extra_ids: list[uuid.UUID], publish_ge
             if problems:
                 return _abort(db, "verification failed: " + "; ".join(problems))
             db.commit()
-        except (OperationalError, IntegrityError) as exc:
+        except (DBAPIError, RuntimeError) as exc:   # lock/statement timeouts, constraint violations, anything else
             return _abort(db, db_error_summary(exc))
-        except BaseException:
+        except BaseException:   # Ctrl-C: roll back, then let KeyboardInterrupt end the run
             db.rollback()
             raise
 
