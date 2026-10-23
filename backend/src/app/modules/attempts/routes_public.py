@@ -1338,6 +1338,10 @@ def list_attempts(
         query = (
             base_query
             .options(
+                # Every Attempt column read by _build_attempt_read() must be listed here: a column
+                # left out is lazy-loaded with one SELECT per row (N+1, see
+                # tests/test_attempt_list_queries.py). face_signature / base_head_pose / id_verified
+                # stay deferred on purpose (not serialized; face_signature is a large JSON blob).
                 load_only(
                     Attempt.id,
                     Attempt.exam_id,
@@ -1348,6 +1352,12 @@ def list_attempts(
                     Attempt.started_at,
                     Attempt.submitted_at,
                     Attempt.identity_verified,
+                    Attempt.precheck_passed_at,
+                    Attempt.lighting_score,
+                    Attempt.id_text,
+                    Attempt.sections_finished,
+                    Attempt.selfie_path,
+                    Attempt.id_doc_path,
                     Attempt.created_at,
                     Attempt.updated_at,
                 ),
