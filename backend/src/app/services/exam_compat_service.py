@@ -11,8 +11,9 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, joinedload, load_only
 
 from ..api.deps import ensure_exam_owner, ensure_permission, learner_can_access_exam
-from ..models import Course, CourseStatus, Exam, ExamStatus, Node, Question, RoleEnum, Schedule
+from ..models import Course, Exam, ExamStatus, Node, Question, RoleEnum, Schedule
 from ..modules.tests.proctoring_requirements import normalize_proctoring_config
+from ..modules.tests.service import TestServiceError
 from ..schemas import ExamCreate, ExamRead, ExamUpdate, Message
 from ..utils.pagination import build_page_response, clamp_sort_field, normalize_pagination
 from ..utils.response_cache import TimedSingleFlightCache
@@ -27,6 +28,7 @@ from .normalized_relations import (
     set_exam_runtime_settings,
 )
 from ..core.i18n import translate as _t
+from .owner_nodes import resolve_owned_node
 from .sanitization import sanitize_exam_payload
 
 logger = logging.getLogger(__name__)
@@ -283,7 +285,7 @@ def create_test(*, db: Session, body: ExamCreate, current) -> ExamRead:
     runtime_settings = apply_runtime_attempt_policy_defaults(payload.get("settings"), body.max_attempts)
     _assert_runtime_attempt_policy(runtime_settings, body.max_attempts)
 
-    node = _resolve_node(db=db, node_id=body.node_id, actor=current, now=now)
+    node = _resolve_node(db=db, node_id=body.node_id, actor=current)
     test = Exam(
         node_id=node.id,
         title=body.title.strip(),
@@ -354,10 +356,9 @@ def update_test(*, db: Session, test_id: str, body: ExamUpdate, current) -> Exam
 
     for field, value in data.items():
         if field == "node_id":
-            node = db.get(Node, value)
-            if not node:
+            if value is None:
                 raise HTTPException(status_code=404, detail=_t("node_not_found"))
-            test.node_id = value
+            test.node_id = _resolve_node(db=db, node_id=value, actor=current, current_node_id=test.node_id).id
             continue
         if field == "proctoring_config":
             set_exam_proctoring(test, normalize_proctoring(value))
@@ -530,29 +531,8 @@ def _validate_update_payload(data: dict) -> None:
             raise HTTPException(status_code=422, detail=_t("passing_score_range"))
 
 
-def _resolve_node(*, db: Session, node_id, actor, now: datetime) -> Node:
-    if node_id:
-        node = db.get(Node, node_id)
-        if not node:
-            raise HTTPException(status_code=404, detail=_t("node_not_found"))
-        return node
-
-    node = db.scalars(select(Node).order_by(Node.created_at)).first()
-    if node:
-        return node
-
-    course = Course(
-        title="General",
-        description="Auto-created course",
-        status=CourseStatus.DRAFT,
-        created_by_id=actor.id,
-        created_at=now,
-        updated_at=now,
-    )
-    db.add(course)
-    db.flush()
-
-    node = Node(course_id=course.id, title="Module 1", order=0, created_at=now, updated_at=now)
-    db.add(node)
-    db.flush()
-    return node
+def _resolve_node(*, db: Session, node_id, actor, current_node_id=None) -> Node:
+    try:
+        return resolve_owned_node(db, owner_id=actor.id, node_id=node_id or None, current_node_id=current_node_id)
+    except TestServiceError:
+        raise HTTPException(status_code=404, detail=_t("node_not_found"))

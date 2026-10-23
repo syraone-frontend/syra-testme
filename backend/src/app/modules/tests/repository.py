@@ -13,8 +13,6 @@ from sqlalchemy.orm import Session, joinedload, load_only, selectinload
 from ...models import (
     Attempt,
     Category,
-    Course,
-    CourseStatus,
     Exam,
     ExamAdminConfig,
     ExamCertificateConfig,
@@ -33,6 +31,7 @@ from ...services.normalized_relations import (
     set_exam_proctoring,
     set_exam_runtime_settings,
 )
+from ...services.owner_nodes import resolve_owned_node
 from .enums import TestStatus, TestType
 
 
@@ -212,40 +211,13 @@ class TestRepository:
                 return self.db.scalar(statement)
             raise
 
-    def ensure_node(self, actor: User, node_id: uuid.UUID | None) -> Node:
-        if node_id is not None:
-            node = self.db.get(Node, node_id)
-            if node is None:
-                raise LookupError("Node not found")
-            return node
-
-        existing = self.db.scalars(select(Node).order_by(Node.created_at)).first()
-        if existing is not None:
-            return existing
-
-        now = datetime.now(timezone.utc)
-        owner_id = self._ensure_owner_id(actor)
-        course = Course(
-            title="General",
-            description="Auto-created course",
-            status=CourseStatus.DRAFT,
-            created_by_id=owner_id,
-            created_at=now,
-            updated_at=now,
+    def ensure_node(self, actor: User, node_id: uuid.UUID | None, *, current_node_id: uuid.UUID | None = None) -> Node:
+        return resolve_owned_node(
+            self.db,
+            owner_id=self._ensure_owner_id(actor),
+            node_id=node_id,
+            current_node_id=current_node_id,
         )
-        self.db.add(course)
-        self.db.flush()
-
-        node = Node(
-            course_id=course.id,
-            title="Module 1",
-            order=0,
-            created_at=now,
-            updated_at=now,
-        )
-        self.db.add(node)
-        self.db.flush()
-        return node
 
     def code_exists(self, code: str, *, exclude_exam_id: uuid.UUID | None = None) -> bool:
         legacy_code = Exam.settings[ADMIN_META_KEY]["code"].as_string()
