@@ -48,11 +48,23 @@ def _iso(value: datetime | None) -> str | None:
     return value.astimezone(timezone.utc).isoformat()
 
 
+# Explicit columns: the password hash is never selected, so it is never loaded into memory.
+_ACCOUNT_COLUMNS = (
+    User.id,
+    User.email,
+    User.role,
+    User.is_active,
+    User.created_at,
+    User.updated_at,
+    User.created_by_id,
+)
+
+
 def _count(db: Session, model, column, user_id) -> int:
     return db.scalar(select(func.count()).select_from(model).where(column == user_id)) or 0
 
 
-def _account_row(db: Session, user: User, group: str, *, now: datetime) -> dict[str, Any]:
+def _account_row(db: Session, user: Any, group: str, *, now: datetime) -> dict[str, Any]:
     since = now - timedelta(days=RECENT_DAYS)
     login = (AuditLog.user_id == user.id) & (AuditLog.action == LOGIN_ACTION)
     last_login = db.scalar(select(func.max(AuditLog.created_at)).where(login))
@@ -81,8 +93,9 @@ def _account_row(db: Session, user: User, group: str, *, now: datetime) -> dict[
     }
 
 
-def _users_by_email(db: Session, emails: Sequence[str]) -> dict[str, User]:
-    return {user.email: user for user in db.scalars(select(User).where(User.email.in_(list(emails))))}
+def _users_by_email(db: Session, emails: Sequence[str]) -> dict[str, Any]:
+    rows = db.execute(select(*_ACCOUNT_COLUMNS).where(User.email.in_(list(emails))))
+    return {row.email: row for row in rows}
 
 
 def _seed_learner_groups(db: Session) -> list[dict[str, Any]]:
@@ -133,7 +146,7 @@ def build_report(db: Session, *, now: datetime | None = None) -> dict[str, Any]:
     other_emails = list(db.scalars(other_query))
     system_rows = [
         _account_row(db, user, "system", now=now)
-        for user in db.scalars(select(User).where(User.email.like(SYSTEM_EMAIL_LIKE)).order_by(User.email))
+        for user in db.execute(select(*_ACCOUNT_COLUMNS).where(User.email.like(SYSTEM_EMAIL_LIKE)).order_by(User.email))
     ]
     return {
         "generated_at": now.isoformat(),

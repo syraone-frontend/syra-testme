@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.exc import DBAPIError
 
 from src.app.models import (
@@ -193,3 +193,27 @@ def test_report_with_an_empty_database(session_factory, capsys):
     assert demo_accounts.main([], session_factory=session_factory) == 0
     out = capsys.readouterr().out
     assert "NOT checked" in out
+
+
+def test_report_never_selects_password_hashes(session_factory, db, accounts, make_user):
+    make_user(email="learner1@example.com", name="L1", user_id="LRN901", role=RoleEnum.LEARNER)
+    make_user(email=f"learner{TAG_A}_000@example.com", name="Seed", user_id="LRNSEED0", role=RoleEnum.LEARNER)
+    make_user(email="extra@example.com", name="X", user_id="EXT01", role=RoleEnum.LEARNER)
+    make_user(email="system-ab12cd34@local.invalid", name="System Admin", user_id="SYSAB12CD", role=RoleEnum.ADMIN)
+    statements = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        with session_factory() as session:
+            report = demo_accounts.build_report(session, now=NOW)
+        demo_accounts.main([], session_factory=session_factory)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+    assert report["accounts"] and report["system_accounts"]["count"] == 1
+    assert any("FROM users" in statement for statement in statements)  # the listener saw the report's queries
+    assert [statement for statement in statements if "hashed_password" in statement] == []
