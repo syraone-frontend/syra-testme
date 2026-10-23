@@ -842,7 +842,7 @@ def _attempt_or_forbidden(attempt_id: str, db: Session, current):
                 Attempt.face_signature,
             ),
             joinedload(Attempt.user).load_only(User.id, User.name),
-            joinedload(Attempt.exam).load_only(Exam.id, Exam.title, Exam.proctoring_config),
+            joinedload(Attempt.exam).load_only(Exam.id, Exam.title, Exam.proctoring_config, Exam.created_by_id),
         )
         .where(Attempt.id == attempt_pk)
     ).unique().first()
@@ -852,6 +852,8 @@ def _attempt_or_forbidden(attempt_id: str, db: Session, current):
         raise HTTPException(status_code=403, detail=_t("not_allowed"))
     if current.role != RoleEnum.LEARNER:
         ensure_permission(db, current, "View Attempt Analysis")
+        exam = attempt.exam or db.get(Exam, attempt.exam_id)
+        ensure_exam_owner(exam, current, detail=_t("not_allowed"), status_code=403)
     return attempt
 
 
@@ -1905,6 +1907,10 @@ def list_exam_video_upload_status(
     current=Depends(require_permission("View Attempt Analysis", RoleEnum.ADMIN, RoleEnum.INSTRUCTOR)),
 ):
     exam_pk = parse_uuid_param(exam_id, detail=_t("exam_not_found"))
+    exam = db.get(Exam, exam_pk)
+    if not exam:
+        raise HTTPException(status_code=404, detail=_t("test_not_found"))
+    ensure_exam_owner(exam, current)
     filtered_attempt_pks: list[object] = []
     seen_attempt_ids: set[str] = set()
     for raw_attempt_ids in attempt_ids or []:

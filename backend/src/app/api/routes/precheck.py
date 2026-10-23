@@ -14,10 +14,10 @@ from fastapi import APIRouter, Depends, HTTPException, Body, Request
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
-from ...api.deps import get_current_user, get_db_dep, parse_uuid_param
+from ...api.deps import ensure_exam_owner, get_current_user, get_db_dep, parse_uuid_param
 from ...core.config import get_settings
 from ...core.i18n import translate as _t
-from ...models import Attempt, RoleEnum
+from ...models import Attempt, Exam, RoleEnum
 from ...detection.face_verification import compute_face_signature, compute_face_signature_detected, cosine_distance, compute_landmark_signature
 from ...detection.haar_cascade import FaceDetectorUnavailable, load_frontal_face_cascade
 from ...services.normalized_relations import exam_proctoring
@@ -439,8 +439,12 @@ async def precheck(
     attempt = db.get(Attempt, attempt_pk)
     if not attempt:
         raise HTTPException(status_code=404, detail=_t("attempt_not_found", request))
-    if current.role == RoleEnum.LEARNER and attempt.user_id != current.id:
-        raise HTTPException(status_code=403, detail=_t("not_allowed", request))
+    if current.role == RoleEnum.LEARNER:
+        if attempt.user_id != current.id:
+            raise HTTPException(status_code=403, detail=_t("not_allowed", request))
+    elif attempt.user_id != current.id:
+        exam = attempt.exam or db.get(Exam, attempt.exam_id)
+        ensure_exam_owner(exam, current, detail=_t("not_allowed", request), status_code=403)
 
     nested_payload = payload.get("data") if isinstance(payload.get("data"), dict) else {}
 
