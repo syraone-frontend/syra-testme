@@ -14,11 +14,15 @@ from ..core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-# How long a Celery ping waits for replies, and how long a result is reused. The hard deadline bounds the
-# whole probe (broker connect included) so an unreachable broker cannot hold up a request or the boot.
+# How long each Celery broadcast waits for replies, and how long a result is reused.
 _PING_TIMEOUT_SECONDS = 2
-_PING_DEADLINE_SECONDS = 4
 _CACHE_TTL_SECONDS = 30
+# Hard deadline for the whole probe, so an unreachable broker cannot hold up a request or the boot. Budget:
+# `control.ping` with no destination always waits the full _PING_TIMEOUT_SECONDS (kombu only sets a reply
+# limit when a destination is given), and `inspect().active_queues()` waits its full timeout unless every
+# named worker has replied. That is 2 s + 2 s, plus two broker connections and the reply handling, so the
+# deadline must stay well above the sum of the two timeouts or a slow-but-fine reply reads as a failure.
+_PING_DEADLINE_SECONDS = 8
 
 _cache_lock = threading.Lock()
 _cached: dict | None = None
@@ -70,6 +74,7 @@ def _workers_serving_queue(queue: str) -> bool | None:
 
 
 def _probe_inference_workers(queue: str) -> bool | None:
+    """False: the ping came back empty (or the broker call failed). None: unknown (deadline hit)."""
     outcome: dict = {}
 
     def _run() -> None:
@@ -83,8 +88,8 @@ def _probe_inference_workers(queue: str) -> bool | None:
     thread.start()
     thread.join(_PING_DEADLINE_SECONDS)
     if thread.is_alive():
-        logger.warning("Inference worker ping did not finish within %ss", _PING_DEADLINE_SECONDS)
-        return False
+        logger.warning("Inference worker probe did not finish within %ss", _PING_DEADLINE_SECONDS)
+        return None
     return outcome.get("value", False)
 
 
@@ -92,8 +97,9 @@ def inference_worker_status() -> dict:
     """``{"mode", "available", "checked_at"}``.
 
     ``available`` is only computed in celery mode (a ping on the broker, filtered to workers consuming the
-    inference queue, cached for ~30 s); in any other mode it is None. It is also None when workers answered
-    but their queues could not be read.
+    inference queue, cached for ~30 s); in any other mode it is None. It is also None (unknown) when workers
+    answered but their queues could not be read, or when the probe hit its deadline. Only an empty ping or a
+    failing broker call gives False.
     """
     global _cached, _cached_at
     settings = get_settings()
