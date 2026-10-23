@@ -46,7 +46,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pytest
+          python -m pip install -r requirements.txt -c constraints.txt pytest
       - name: Run pytest
         run: python -m pytest -q ../_workspace_nonruntime/tests/backend/tests
 
