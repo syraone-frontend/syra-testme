@@ -421,6 +421,19 @@ def _build_attempt_video_upload_summary(
     ordered_sources = [source for source in ("camera", "screen") if source in available_sources]
     ordered_sources.extend(sorted(source for source in available_sources if source not in {"camera", "screen"}))
 
+    # A closed attempt past the grace window is not waiting: a required source with no row at all never
+    # started uploading and never will. A source still mid-upload keeps the attempt "uploading".
+    submitted_at = _as_utc(getattr(attempt, "submitted_at", None))
+    closed_past_window = (
+        attempt.status in {AttemptStatus.SUBMITTED, AttemptStatus.GRADED}
+        and submitted_at is not None
+        and (now or datetime.now(timezone.utc)) - submitted_at > NOT_UPLOADED_AFTER
+    )
+    missing_sources = {
+        source for source in required_sources
+        if source not in saved_items and source not in progress_items and source not in failed_items
+    }
+
     source_summaries: list[dict[str, object]] = []
     for source in ordered_sources:
         saved_item = saved_items.get(source)
@@ -484,6 +497,15 @@ def _build_attempt_video_upload_summary(
             "has_saved_video": False,
         })
 
+    never_uploaded: set[str] = set()
+    if closed_past_window and not any(
+        item["status"] in {"queued", "uploading", "processing"} for item in source_summaries
+    ):
+        never_uploaded = missing_sources
+        for item in source_summaries:
+            if item["source"] in never_uploaded:
+                item["status"] = "error"
+
     upload_percent = (
         int(round(sum(int(item["progress_percent"]) for item in source_summaries) / len(source_summaries)))
         if source_summaries else 0
@@ -500,26 +522,17 @@ def _build_attempt_video_upload_summary(
         status_label = "Upload complete"
     elif failed:
         summary_status = "error"
-        status_label = "Upload failed"
+        # A real failure (a failed upload or an unusable saved video) is the more useful label.
+        upload_failed = any(
+            item["status"] == "error" and item["source"] not in never_uploaded for item in source_summaries
+        )
+        status_label = "Upload failed" if upload_failed else "Not uploaded"
     elif uploading or upload_percent > 0:
         summary_status = "uploading"
         status_label = "Uploading in background"
     elif attempt.status in {AttemptStatus.SUBMITTED, AttemptStatus.GRADED}:
-        submitted_at = _as_utc(getattr(attempt, "submitted_at", None))
-        has_upload_rows = any(
-            source in saved_items or source in progress_items or source in failed_items for source in required_sources
-        )
-        if (
-            required_sources
-            and not has_upload_rows
-            and submitted_at is not None
-            and (now or datetime.now(timezone.utc)) - submitted_at > NOT_UPLOADED_AFTER
-        ):
-            summary_status = "error"
-            status_label = "Not uploaded"
-        else:
-            summary_status = "waiting"
-            status_label = "Waiting to upload"
+        summary_status = "waiting"
+        status_label = "Waiting to upload"
     else:
         summary_status = "not_started"
         status_label = "Not started"

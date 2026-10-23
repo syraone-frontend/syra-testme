@@ -126,6 +126,39 @@ def test_old_closed_attempt_with_an_upload_row_is_not_reported_not_uploaded():
     assert summary["status"] == "uploading"
 
 
+def test_closed_attempt_with_one_source_saved_and_the_other_never_uploaded_is_not_uploaded():
+    old = _attempt(submitted_at=NOW - timedelta(minutes=11))
+
+    summary = _summary(old, saved_by_source=_saved("camera"))
+
+    assert summary["uploading"] is False
+    assert summary["status"] == "error"
+    assert summary["status_label"] == "Not uploaded"
+    by_source = {item["source"]: item["status"] for item in summary["sources"]}
+    assert by_source == {"camera": "complete", "screen": "error"}
+    assert summary["all_required_uploaded"] is False
+    _assert_in_frontend_set(summary)
+
+
+def test_recently_closed_attempt_with_one_source_saved_is_still_uploading():
+    recent = _attempt(submitted_at=NOW - timedelta(minutes=2))
+
+    summary = _summary(recent, saved_by_source=_saved("camera"))
+
+    assert summary["status"] == "uploading"
+    assert summary["status_label"] == "Uploading in background"
+    assert {item["source"]: item["status"] for item in summary["sources"]}["screen"] == "not_started"
+    _assert_in_frontend_set(summary)
+
+
+def test_a_real_failure_keeps_the_upload_failed_label_next_to_a_never_uploaded_source():
+    summary = _summary(_attempt(submitted_at=NOW - timedelta(minutes=11)), failed_by_source=_failed())
+
+    assert summary["status"] == "error"
+    assert summary["status_label"] == "Upload failed"
+    assert {item["source"]: item["status"] for item in summary["sources"]} == {"camera": "error", "screen": "error"}
+
+
 def test_attempt_without_required_recording_is_never_not_uploaded():
     summary = _summary(_attempt(recorded=False))
 
@@ -165,6 +198,7 @@ def test_statuses_stay_in_frontend_set(attempt_status):
         {"failed_by_source": _failed()},
         {"failed_by_source": _failed(), "progress_by_source": _progress("complete")},
         {"saved_by_source": _saved(), "failed_by_source": _failed(source="screen")},
+        {"saved_by_source": _saved("camera"), "progress_by_source": _progress("uploading", 40, source="screen")},
     ]
     for subject in (attempt, old):
         for kwargs in combos:
