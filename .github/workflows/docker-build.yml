@@ -14,6 +14,8 @@ jobs:
   deploy:
     name: Deploy to Production VM
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Validate deploy secrets
@@ -40,12 +42,16 @@ jobs:
 
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1
+        env:
+          GIT_SHA: ${{ github.sha }}
+          GH_FETCH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
           password: ${{ secrets.VM_PASSWORD }}
           port: 22
           command_timeout: 15m
+          envs: GIT_SHA,GH_FETCH_TOKEN
           script: |
             set -Eeuo pipefail
             cd /opt/syra-testme
@@ -70,14 +76,39 @@ jobs:
 
             trap dump_deploy_diagnostics ERR
 
-            echo ">>> Pulling repository directly on the server..."
-            # Now that the repo is public, we only need the clean HTTPS URL
-            git remote remove origin || true
-            git remote add origin "https://github.com/Zedny-ComputerVision/syra-testme.git"
-            
-            # Fetch and reset
-            git fetch origin main
-            git reset --hard origin/main
+            echo ">>> Fetching ${GIT_SHA} from the private repository..."
+            REPO_URL="${{ github.server_url }}/${{ github.repository }}.git"   # current org URL, survives renames
+            git remote remove origin 2>/dev/null || true
+            git remote add origin "$REPO_URL"
+            # The job token travels as an http.extraheader, never in .git/config, never echoed.
+            fetch_main() {
+              local header git_version
+              header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_FETCH_TOKEN:?GITHUB_TOKEN was not passed}" | base64 | tr -d '\n')"
+              git_version="$(git version | awk '{print $3}')"
+              if [ "$(printf '%s\n%s\n' 2.31.0 "$git_version" | sort -V | head -n1)" = "2.31.0" ]; then
+                # git >= 2.31: config from the environment -> never in .git/config, never in git's argv
+                GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
+                  GIT_CONFIG_KEY_0="http.${{ github.server_url }}/.extraheader" GIT_CONFIG_VALUE_0="$header" \
+                  git fetch --no-tags origin main
+              else
+                # older git: per-invocation -c (in argv for the fetch only, never written to disk)
+                GIT_TERMINAL_PROMPT=0 git -c "http.${{ github.server_url }}/.extraheader=$header" fetch --no-tags origin main
+              fi
+            }
+            : "${GH_FETCH_TOKEN:?GITHUB_TOKEN was not passed to the SSH script (check envs:)}"
+            echo ">>> git $(git version | awk '{print $3}')"
+            if ! fetch_main; then     # note: set -e is suspended inside an if-condition, hence the explicit checks
+              echo "::error title=Git fetch failed::Could not fetch main from ${REPO_URL} with the job token."
+              exit 1
+            fi
+            unset GH_FETCH_TOKEN
+            MAIN_TIP="$(git rev-parse origin/main)"
+            if [ "$MAIN_TIP" != "$GIT_SHA" ]; then
+              echo "::error title=Not the tip of main::This run is for ${GIT_SHA} but origin/main is ${MAIN_TIP}. Refusing to deploy an older commit (re-running an old run must not roll prod back); the run for the newer commit deploys it. To roll back, revert on main."
+              exit 1
+            fi
+            git reset --hard "$GIT_SHA"
+            DEPLOY_SHA="$(git rev-parse HEAD)"
 
             echo ">>> Seeding deployment env files from GitHub secrets..."
             python3 - <<'PY'
@@ -129,6 +160,7 @@ jobs:
             PY
 
             echo ">>> Running deploy script..."
+            export SYRA_BUILD_SHA="$DEPLOY_SHA"
             export SYRA_SEED_DEMO_DATA=0
             # Production never creates or re-activates the default demo accounts (audit: backend/scripts/report_demo_accounts.py).
             export SYRA_SEED_LOGIN_USERS=0
@@ -150,6 +182,30 @@ jobs:
               fi
               exit "$exit_code"
             }
+
+            # The running backend must report the commit just shipped. A failure fires the ERR trap (diagnostics);
+            # there is no auto-rollback on prod because migrations do not roll back.
+            verify_deploy() {
+              local expected="$1" base body running health configured i
+              base="http://127.0.0.1:${SYRA_LOCAL_BACKEND_PORT:-8000}/api"
+              for i in 1 2 3 4 5 6; do
+                body="$(curl -fsS --max-time 10 "${base}/version" 2>/dev/null || true)"
+                running="$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()).get("sha",""))' 2>/dev/null || true)"
+                [ "$running" = "$expected" ] && break
+                sleep 5
+              done
+              if [ "$running" != "$expected" ]; then
+                echo "::error title=SHA verification failed::/api/version reports '${running:-<none>}', expected ${expected}"
+                return 1
+              fi
+              echo ">>> /api/version reports ${running}"
+              health="$(curl -fsS --max-time 10 "${base}/health" 2>/dev/null || true)"
+              configured="$(printf '%s' "$health" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()).get("video_storage",{}).get("configured",True))' 2>/dev/null || echo True)"
+              if [ "$configured" = "False" ]; then
+                echo "::warning title=Proctoring video storage not configured::Recording uploads fail with 503 until SYRA_VIMEO_ACCESS_TOKEN is set (see the backend startup log)."
+              fi
+            }
+            verify_deploy "$DEPLOY_SHA"
 
             trap - ERR
             echo ">>> Deployment complete!"

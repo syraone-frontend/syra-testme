@@ -112,6 +112,7 @@ MAINTENANCE_PUBLIC_PATHS = {
 }
 MAINTENANCE_BYPASS_PREFIXES = (
     "/api/health",
+    "/api/version",
 )
 MAINTENANCE_ALLOWED_WRITE_PATHS = {
     "/api/auth/login",

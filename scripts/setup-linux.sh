@@ -72,6 +72,7 @@ Environment overrides:
 - SYRA_WEB_REPORT_SCHEDULER_ENABLED
 - SYRA_NGINX_CLIENT_MAX_BODY_SIZE
 - SYRA_WORKERS
+- SYRA_BUILD_SHA (commit reported by /api/version; default: the checked-out HEAD)
 - SYRA_SEED_DEMO_DATA=0|1
 - SYRA_SEED_FORCE=0|1
 - SYRA_SEED_ALLOW_REMOTE_DB=0|1 (seed demo data into an external database; disposable databases only)
@@ -698,6 +699,10 @@ else
   AUTO_APPLY_MIGRATIONS_VALUE="false"
 fi
 
+# The commit /api/version reports (the deploy workflow passes the one it shipped). Always written,
+# so an empty value clears a stale sha.
+BUILD_SHA_VALUE="${SYRA_BUILD_SHA:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)}"
+
 if [[ "$PREPARE_ONLY" -eq 0 && "$RUN_LOCAL_DB" == "0" && "$DATABASE_URL" == "$LOCAL_DATABASE_URL" ]]; then
   die "Production mode requires SYRA_DATABASE_URL or backend/.env.docker DATABASE_URL to point at an external database."
 fi
@@ -928,6 +933,7 @@ set_env_value "$BACKEND_ENV" "PRECHECK_ALLOW_TEST_BYPASS" "$PRECHECK_ALLOW_TEST_
 set_env_value "$BACKEND_ENV" "WEB_REPORT_SCHEDULER_ENABLED" "$WEB_REPORT_SCHEDULER_ENABLED"
 set_env_value "$BACKEND_ENV" "WORKERS" "$WORKERS"
 set_env_value "$BACKEND_ENV" "DB_DISABLE_POOLING" "$DB_DISABLE_POOLING_VALUE"
+set_env_value "$BACKEND_ENV" "BUILD_SHA" "$BUILD_SHA_VALUE"
 if [[ -n "$DB_POOL_SIZE_VALUE" ]]; then
   set_env_value "$BACKEND_ENV" "DB_POOL_SIZE" "$DB_POOL_SIZE_VALUE"
 fi

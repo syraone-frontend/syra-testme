@@ -280,3 +280,14 @@ def test_final_banner_prints_default_passwords_only_for_the_local_database():
         assert default not in production.stdout
     assert "SYRA_SEED_LOGIN_USERS=0" in production.stdout
     assert "report_demo_accounts.py" in production.stdout
+
+
+def test_build_sha_written_from_syra_build_sha(tmp_path):
+    repo = _repo_copy(tmp_path)
+
+    deployed = _prepare_only(repo, "--production", SYRA_DATABASE_URL=SUPABASE_POOLER_URL, SYRA_BUILD_SHA="0123456789abcdef")
+    assert deployed["container"]["BUILD_SHA"] == "0123456789abcdef"
+
+    # Written unconditionally: without SYRA_BUILD_SHA (and no git checkout to fall back on) a stale sha is cleared.
+    rerun = _prepare_only(repo, "--production", SYRA_DATABASE_URL=SUPABASE_POOLER_URL)
+    assert rerun["container"]["BUILD_SHA"] == ""
