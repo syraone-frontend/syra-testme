@@ -260,6 +260,18 @@ def test_usage_errors_exit_1_without_touching_the_database(argv, session_factory
     assert "Target database" not in captured.out
 
 
+def test_apply_without_backup_json_is_a_usage_error_and_deletes_nothing(session_factory, world, capsys):
+    code = repair.main(["--since", SINCE, "--apply"], session_factory=session_factory)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.err.startswith("error: ")
+    assert "--backup-json" in captured.err and "required" in captured.err
+    assert "Target database" not in captured.out
+    assert _attempt_ids(session_factory) == world.orphans | world.untouched
+    assert _removal_logs(session_factory) == []
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # apply
 # ---------------------------------------------------------------------------------------------------------------------
@@ -270,7 +282,9 @@ def test_apply_deletes_orphans_and_writes_system_audit_rows(session_factory, wor
     (identity_dir / f"{world.a.id}_selfie.jpg").write_bytes(b"x")
     (identity_dir / f"{world.b.id}_selfie.jpg").write_bytes(b"x")   # not removed: that attempt stays
 
-    code = repair.main(["--since", SINCE, "--apply"], session_factory=session_factory)
+    code = repair.main(
+        ["--since", SINCE, "--apply", "--backup-json", str(tmp_path / "backup.json")], session_factory=session_factory
+    )
 
     out = capsys.readouterr().out
     assert code == 0
@@ -295,11 +309,13 @@ def test_apply_deletes_orphans_and_writes_system_audit_rows(session_factory, wor
         assert str(row.id) in out
 
 
-def test_apply_twice_is_idempotent(session_factory, world, capsys):
-    assert repair.main(["--since", SINCE, "--apply"], session_factory=session_factory) == 0
+def test_apply_twice_is_idempotent(session_factory, world, tmp_path, capsys):
+    first = ["--since", SINCE, "--apply", "--backup-json", str(tmp_path / "first.json")]
+    assert repair.main(first, session_factory=session_factory) == 0
     capsys.readouterr()
 
-    assert repair.main(["--since", SINCE, "--apply"], session_factory=session_factory) == 0
+    second = ["--since", SINCE, "--apply", "--backup-json", str(tmp_path / "second.json")]
+    assert repair.main(second, session_factory=session_factory) == 0
 
     assert "nothing to do" in capsys.readouterr().out.lower()
     assert len(_removal_logs(session_factory)) == 2
@@ -351,7 +367,9 @@ def test_apply_skips_an_attempt_whose_events_changed_after_the_backup(session_fa
     assert world.h.id not in _attempt_ids(session_factory)
 
 
-def test_apply_stops_on_a_database_error_and_keeps_every_removal_complete(session_factory, world, capsys, monkeypatch):
+def test_apply_stops_on_a_database_error_and_keeps_every_removal_complete(
+    session_factory, world, tmp_path, capsys, monkeypatch
+):
     original = lifecycle.remove_unverified_attempt
     calls = []
 
@@ -363,7 +381,9 @@ def test_apply_stops_on_a_database_error_and_keeps_every_removal_complete(sessio
 
     monkeypatch.setattr(lifecycle, "remove_unverified_attempt", flaky)
 
-    code = repair.main(["--since", SINCE, "--apply"], session_factory=session_factory)
+    code = repair.main(
+        ["--since", SINCE, "--apply", "--backup-json", str(tmp_path / "first.json")], session_factory=session_factory
+    )
 
     captured = capsys.readouterr()
     assert code == 2
@@ -376,7 +396,8 @@ def test_apply_stops_on_a_database_error_and_keeps_every_removal_complete(sessio
         assert session.scalar(select(func.count()).select_from(ProctoringEvent).where(ProctoringEvent.attempt_id == second)) == 1
     # a re-run finishes the job
     monkeypatch.setattr(lifecycle, "remove_unverified_attempt", original)
-    assert repair.main(["--since", SINCE, "--apply"], session_factory=session_factory) == 0
+    rerun = ["--since", SINCE, "--apply", "--backup-json", str(tmp_path / "rerun.json")]
+    assert repair.main(rerun, session_factory=session_factory) == 0
     assert _attempt_ids(session_factory) == world.untouched
 
 
@@ -429,7 +450,9 @@ def test_apply_frees_the_attempt_slot(
     assert blocked.json()["detail"] == "Max attempts reached"
 
     since = (started - timedelta(days=1)).strftime("%Y-%m-%d")
-    assert repair.main(["--since", since, "--apply"], session_factory=session_factory) == 0
+    assert repair.main(
+        ["--since", since, "--apply", "--backup-json", str(tmp_path / "backup.json")], session_factory=session_factory
+    ) == 0
 
     assert uuid.UUID(attempt_id) not in _attempt_ids(session_factory)
     fresh = client.post("/api/attempts/resolve", headers=learner_headers, json={"exam_id": exam_id})

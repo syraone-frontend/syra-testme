@@ -17,7 +17,8 @@ in the --backup-json file.
 
 A dry run (the default) plans inside a READ ONLY transaction, so Postgres rejects any write. With --apply:
 
-1. the plan is built and printed, and --backup-json (if given) is written and verified BEFORE anything is deleted;
+1. the plan is built and printed, and the --backup-json file (required with --apply) is written and verified BEFORE
+   anything is deleted;
 2. each attempt is then handled in its own transaction: lock the row, re-check the whole predicate (and that its events
    are still the ones in the backup), remove it, commit. Because the removal helper commits once per attempt, one
    all-or-nothing transaction is not possible; instead every removal is complete (attempt + audit row) or absent,
@@ -422,8 +423,8 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="only attempts started on or after this day (UTC); production: 2026-08-17")
     parser.add_argument("--apply", action="store_true", help="remove the attempts (default: dry run, nothing is written)")
     parser.add_argument("--backup-json", metavar="PATH",
-                        help="with --apply: write every attempt to be removed, with its events and answers, to this "
-                             "new file before anything is deleted (an existing file is never overwritten)")
+                        help="required with --apply: write every attempt to be removed, with its events and answers, "
+                             "to this new file before anything is deleted (an existing file is never overwritten)")
     return parser
 
 
@@ -436,6 +437,8 @@ def main(argv: Sequence[str] | None = None, *, session_factory: Callable[[], Ses
     try:
         args = _build_parser().parse_args(argv)
         since = parse_since(args.since)
+        if args.apply and not args.backup_json:
+            raise UsageError("--backup-json PATH is required with --apply; nothing is deleted without a backup")
         if args.backup_json and args.apply and Path(args.backup_json).exists():
             raise UsageError(f"--backup-json {args.backup_json} already exists; it is never overwritten, pick a new path")
     except UsageError as exc:
@@ -469,7 +472,7 @@ def _run_dry(session_factory, since: datetime, backup_path: str | None) -> int:
         print()
         if backup_path:
             print(f"--backup-json is only used with --apply; {backup_path} was not written.")
-        print("DRY RUN: nothing was changed. Re-run with --apply (and --backup-json PATH) to remove the attempts above.")
+        print("DRY RUN: nothing was changed. Re-run with --apply --backup-json PATH to remove the attempts above.")
     else:
         if plan.skipped:
             _print_lines(render_plan(plan))
@@ -484,7 +487,7 @@ def _abort(db: Session, message: str) -> int:
     return EXIT_ABORTED
 
 
-def _run_apply(session_factory, since: datetime, backup_path: str | None) -> int:
+def _run_apply(session_factory, since: datetime, backup_path: str) -> int:
     removed: list[PlanItem] = []
     skipped: list[tuple[PlanItem, str]] = []
     gone: list[PlanItem] = []
@@ -499,14 +502,11 @@ def _run_apply(session_factory, since: datetime, backup_path: str | None) -> int
                 db.rollback()
                 print("APPLY: nothing to do, no identity-orphan attempt matches. Nothing was written.")
                 return EXIT_OK
-            if backup_path:
-                try:
-                    write_backup(db, plan, backup_path)
-                except (OSError, BackupError) as exc:
-                    return _abort(db, f"the backup file could not be written ({type(exc).__name__}: {exc}); nothing was deleted")
-                print(f"Backup written and verified: {backup_path}")
-            else:
-                print("WARNING: no --backup-json given; only the audit rows and the database backup can restore these attempts.")
+            try:
+                write_backup(db, plan, backup_path)
+            except (OSError, BackupError) as exc:
+                return _abort(db, f"the backup file could not be written ({type(exc).__name__}: {exc}); nothing was deleted")
+            print(f"Backup written and verified: {backup_path}")
             db.rollback()   # end the planning transaction; locks are taken per attempt below
 
             now = datetime.now(timezone.utc)
