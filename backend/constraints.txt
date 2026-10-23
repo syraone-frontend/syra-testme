@@ -1,8 +1,10 @@
-# Exact package set of the backend image built on 2026-08-16 (deploy of commit 301fecd,
-# the last change to requirements.txt), taken from the "Successfully installed" line of
-# that build (pip 24.0, Python 3.11, python:3.11-slim-bookworm). It is the set behind the
-# prod VM's cached pip layer. Used as a pip constraints file (-c) by backend/Dockerfile
-# and the CI backend-test job, so that a fresh build resolves to what prod already runs.
+# Package set derived from the CI build log of the backend image built on 2026-08-16 (deploy
+# of commit 301fecd, the last change to requirements.txt): the "Successfully installed" line
+# of that build (pip 24.0, Python 3.11, python:3.11-slim-bookworm). It is believed, but not yet
+# verified, to match the prod VM's cached pip layer: confirm it against `pip freeze` in the
+# prod backend container before merging.
+# Used as a pip constraints file (-c) by backend/Dockerfile and the CI backend-test and lint
+# jobs, so that a fresh build resolves to what prod already runs.
 # Constraints only restrict versions; they do not add packages. Refresh them deliberately,
 # together with a requirements.txt change, never to make a build pass.
 absl-py==2.5.0
