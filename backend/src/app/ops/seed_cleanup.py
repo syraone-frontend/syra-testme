@@ -26,9 +26,8 @@ from datetime import datetime, timezone
 from typing import Callable, Sequence
 
 from sqlalchemy import func, select, update
-from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from ..models import (
     Attempt,
@@ -57,7 +56,15 @@ from ..services.owner_nodes import (
     ensure_owner_default_node,
     find_owner_default_course,
 )
-from .db import begin_read_only, describe_target, set_local_timeouts
+from .db import (
+    ScriptArgParser,
+    UsageError,
+    begin_read_only,
+    db_error_summary,
+    default_script_session_factory,
+    script_target_of,
+    set_local_timeouts,
+)
 
 TAG_PATTERN = re.compile(r"[0-9]{14}")
 EXIT_OK = 0
@@ -74,10 +81,6 @@ DEMO_ACCOUNT_EMAILS = (
     "student2@example.com",
 )
 _LIKE_ESCAPE = "\\"
-
-
-class UsageError(Exception):
-    """A bad command line or an argument that names something that does not exist."""
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -788,11 +791,6 @@ def render_result(before: SeedHidePlan, after: SeedHidePlan, result: ApplyResult
 # ---------------------------------------------------------------------------------------------------------------
 
 
-class _Parser(argparse.ArgumentParser):
-    def error(self, message: str):  # argparse exits with 2; this tool's usage errors exit with 1
-        raise UsageError(message)
-
-
 def _uuid_arg(value: str) -> uuid.UUID:
     try:
         return uuid.UUID(value)
@@ -801,7 +799,7 @@ def _uuid_arg(value: str) -> uuid.UUID:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = _Parser(
+    parser = ScriptArgParser(
         prog="hide_seed_content.py",
         description=(
             "Hide the seed content that seed_mass_data.py left in a real database: move real tests off the seed "
@@ -830,26 +828,6 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _default_session_factory() -> tuple[sessionmaker, str | URL]:
-    from ..core.config import get_settings
-    from .db import create_script_session_factory
-
-    url = get_settings().database_migration_url
-    return create_script_session_factory(url), url
-
-
-def _target_of(session_factory: sessionmaker, fallback: str | URL | None = None) -> str:
-    bind = getattr(session_factory, "kw", {}).get("bind")
-    url = getattr(bind, "url", None) or fallback
-    return describe_target(url) if url is not None else "injected session factory"
-
-
-def _db_error_summary(exc: Exception) -> str:
-    orig = getattr(exc, "orig", None) or exc
-    first_line = (str(orig).strip().splitlines() or [""])[0]
-    return f"{type(orig).__name__}: {first_line}"
-
-
 def main(argv: Sequence[str] | None = None, *, session_factory: Callable[[], Session] | None = None) -> int:
     try:
         args = _build_parser().parse_args(argv)
@@ -860,8 +838,8 @@ def main(argv: Sequence[str] | None = None, *, session_factory: Callable[[], Ses
 
     fallback_url = None
     if session_factory is None:
-        session_factory, fallback_url = _default_session_factory()
-    print(f"Target database: {_target_of(session_factory, fallback_url)}")
+        session_factory, fallback_url = default_script_session_factory()
+    print(f"Target database: {script_target_of(session_factory, fallback_url)}")
     print(f"Mode: {'APPLY (one locked, re-verified transaction)' if args.apply else 'DRY RUN (read-only transaction, nothing is written)'}")
     print()
 
@@ -935,7 +913,7 @@ def _run_apply(session_factory, tag: str, extra_ids: list[uuid.UUID], publish_ge
                 return _abort(db, "verification failed: " + "; ".join(problems))
             db.commit()
         except (OperationalError, IntegrityError) as exc:
-            return _abort(db, _db_error_summary(exc))
+            return _abort(db, db_error_summary(exc))
         except BaseException:
             db.rollback()
             raise

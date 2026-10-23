@@ -197,6 +197,23 @@ def test_seed_mass_data_override_lets_a_remote_database_through_the_guard(via):
     assert "Refusing to seed" not in result.stderr
 
 
+def test_db_error_summary_keeps_only_type_and_first_line():
+    class DriverError(Exception):
+        pass
+
+    wrapped = SimpleNamespace(orig=DriverError("canceling statement due to lock timeout\nSQL: SELECT secret\n[parameters]"))
+    assert ops_db.db_error_summary(wrapped) == "DriverError: canceling statement due to lock timeout"
+    assert ops_db.db_error_summary(ValueError("plain\nsecond line")) == "ValueError: plain"
+    assert ops_db.db_error_summary(RuntimeError("")) == "RuntimeError: "
+
+
+def test_script_target_of_names_host_and_database_only():
+    factory = ops_db.create_script_session_factory("postgresql+psycopg://u:s3cr3t-pw@db.remote.invalid:5432/syra")
+    assert ops_db.script_target_of(factory) == "db.remote.invalid/syra"
+    assert ops_db.script_target_of(object(), "postgresql+psycopg://u:s3cr3t-pw@h.invalid/x") == "h.invalid/x"
+    assert ops_db.script_target_of(object()) == "injected session factory"
+
+
 def test_describe_target_never_includes_credentials():
     described = ops_db.describe_target("postgresql+psycopg://postgres.ref:s3cr3t-pw@aws-0.pooler.supabase.com:6543/postgres")
     assert described == "aws-0.pooler.supabase.com/postgres"

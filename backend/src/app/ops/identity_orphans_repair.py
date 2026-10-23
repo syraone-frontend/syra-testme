@@ -43,21 +43,28 @@ from typing import Any, Callable, Sequence
 
 from sqlalchemy import exists, func, select
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session, selectinload, sessionmaker
+from sqlalchemy.orm import Session, selectinload
 
-from ..models import Attempt, AttemptAnswer, AttemptStatus, Exam, ProctoringEvent, User
+from ..models import Attempt, AttemptAnswer, AttemptStatus, ProctoringEvent, User
 from ..services import attempt_lifecycle as lifecycle
-from .db import begin_read_only, describe_target, set_local_timeouts
+from .db import (
+    ScriptArgParser,
+    UsageError,
+    begin_read_only,
+    db_error_summary,
+    default_script_session_factory,
+    script_target_of,
+    set_local_timeouts,
+)
 
 EXIT_OK = 0
 EXIT_USAGE = 1
 EXIT_ABORTED = 2
 
 SOURCE = "repair_script"
-# The two events attempts/routes_public.py writes when staff review a certificate (kept literal: that module is
-# not imported here because it pulls in the whole attempts stack).
+# The two events attempts/routes_public.py writes when staff review a certificate (kept literal so this module does
+# not import that route module at load time; remove_unverified_attempt imports it inside the function).
 CERTIFICATE_REVIEW_EVENT_TYPES = ("CERTIFICATE_REVIEW_APPROVED", "CERTIFICATE_REVIEW_REJECTED")
 # Columns left out of the backup: derived from the identity images (a face embedding and the text read off the ID).
 BACKUP_OMITTED_ATTEMPT_COLUMNS = frozenset({"face_signature", "id_text"})
@@ -70,10 +77,6 @@ SKIP_LABELS = {
     "identity_not_required": "identity not required (current config)",
     "identity_passed_in_time": "identity passed in time",
 }
-
-
-class UsageError(Exception):
-    """A bad command line."""
 
 
 class BackupError(Exception):
@@ -407,13 +410,8 @@ def remove_one(db: Session, item: PlanItem, since: datetime, now: datetime) -> s
 # ---------------------------------------------------------------------------------------------------------------
 
 
-class _Parser(argparse.ArgumentParser):
-    def error(self, message: str):  # argparse exits with 2; this tool's usage errors exit with 1
-        raise UsageError(message)
-
-
 def _build_parser() -> argparse.ArgumentParser:
-    parser = _Parser(
+    parser = ScriptArgParser(
         prog="remove_identity_orphan_attempts.py",
         description=(
             "Remove the attempts that were scored 0 % at timeout although the required identity check was never "
@@ -427,26 +425,6 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="with --apply: write every attempt to be removed, with its events and answers, to this "
                              "new file before anything is deleted (an existing file is never overwritten)")
     return parser
-
-
-def _default_session_factory() -> tuple[sessionmaker, str | URL]:
-    from ..core.config import get_settings
-    from .db import create_script_session_factory
-
-    url = get_settings().database_migration_url
-    return create_script_session_factory(url), url
-
-
-def _target_of(session_factory: sessionmaker, fallback: str | URL | None = None) -> str:
-    bind = getattr(session_factory, "kw", {}).get("bind")
-    url = getattr(bind, "url", None) or fallback
-    return describe_target(url) if url is not None else "injected session factory"
-
-
-def _db_error_summary(exc: Exception) -> str:
-    orig = getattr(exc, "orig", None) or exc
-    first_line = (str(orig).strip().splitlines() or [""])[0]
-    return f"{type(orig).__name__}: {first_line}"
 
 
 def _print_lines(lines: Sequence[str]) -> None:
@@ -466,8 +444,8 @@ def main(argv: Sequence[str] | None = None, *, session_factory: Callable[[], Ses
 
     fallback_url = None
     if session_factory is None:
-        session_factory, fallback_url = _default_session_factory()
-    print(f"Target database: {_target_of(session_factory, fallback_url)}")
+        session_factory, fallback_url = default_script_session_factory()
+    print(f"Target database: {script_target_of(session_factory, fallback_url)}")
     print(f"Mode: {'APPLY (one locked, re-checked transaction per attempt)' if args.apply else 'DRY RUN (read-only transaction, nothing is written)'}")
     print()
 
@@ -538,7 +516,7 @@ def _run_apply(session_factory, since: datetime, backup_path: str | None) -> int
                 except (OperationalError, IntegrityError) as exc:
                     db.rollback()
                     _report_apply(removed, skipped, gone, len(plan.items), stream=sys.stderr)
-                    return _abort(db, f"{_db_error_summary(exc)} while removing attempt {item.attempt_id}; "
+                    return _abort(db, f"{db_error_summary(exc)} while removing attempt {item.attempt_id}; "
                                       "that attempt is untouched. Run it again to finish.")
                 if outcome == "removed":
                     removed.append(item)

@@ -1,6 +1,8 @@
 """Database helpers shared by operator scripts (seed guards, prod repair scripts)."""
 from __future__ import annotations
 
+import argparse
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session, sessionmaker
@@ -10,6 +12,18 @@ from ..core.environment import database_host
 
 _TRANSACTION_POOLER_SUFFIX = ".pooler.supabase.com"
 _TRANSACTION_POOLER_PORT = 6543
+
+
+class UsageError(Exception):
+    """A bad command line or an argument that names something that does not exist."""
+
+
+class ScriptArgParser(argparse.ArgumentParser):
+    """argparse exits with status 2 on a bad command line; the repair scripts use 2 for "aborted", so usage errors
+    are raised as UsageError and the script's main() turns them into exit status 1."""
+
+    def error(self, message: str):
+        raise UsageError(message)
 
 
 def _parse(url: str | URL | None) -> URL | None:
@@ -65,3 +79,25 @@ def describe_target(url: str | URL | None) -> str:
         return "unparsable database URL"
     host = database_host(parsed) or "unix-socket"
     return f"{host}/{parsed.database or ''}"
+
+
+def default_script_session_factory() -> tuple[sessionmaker, str | URL]:
+    """Session factory on the migration URL (the owner role the repair scripts need), plus that URL."""
+    from ..core.config import get_settings
+
+    url = get_settings().database_migration_url
+    return create_script_session_factory(url), url
+
+
+def script_target_of(session_factory: sessionmaker, fallback: str | URL | None = None) -> str:
+    """"host/database" of a session factory's engine for the banner; never the password."""
+    bind = getattr(session_factory, "kw", {}).get("bind")
+    url = getattr(bind, "url", None) or fallback
+    return describe_target(url) if url is not None else "injected session factory"
+
+
+def db_error_summary(exc: Exception) -> str:
+    """"ErrorType: first line" of a database error; the rest (SQL text, parameters) is dropped."""
+    orig = getattr(exc, "orig", None) or exc
+    first_line = (str(orig).strip().splitlines() or [""])[0]
+    return f"{type(orig).__name__}: {first_line}"
