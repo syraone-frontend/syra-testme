@@ -63,9 +63,13 @@ class Settings(BaseSettings):
     # Deployment marker written by scripts/setup-linux.sh ("local" or "production"). "production" (or "prod")
     # makes the stack production-like even on a local database; see core/environment.py.
     APP_ENV: str = Field(default="")
+    # Auth rate limits, per client and per route (slowapi strings). Login, signup and reset-password share
+    # RATE_LIMIT_LOGIN. Refresh is higher because a cohort that logs in together refreshes together.
     RATE_LIMIT_LOGIN: str = Field(default="120/minute")
-    RATE_LIMIT_REFRESH: str = Field(default="60/minute")
+    RATE_LIMIT_REFRESH: str = Field(default="300/minute")
     RATE_LIMIT_FORGOT: str = Field(default="5/minute")
+    # Limiter storage. Blank means REDIS_URL, then CELERY_BROKER_URL, then memory:// (per worker).
+    RATE_LIMIT_STORAGE_URI: str = ""
     E2E_SEED_ENABLED: bool = False
     DEV_LOG_REQUESTS: bool = False
     PRECHECK_ALLOW_TEST_BYPASS: bool = False

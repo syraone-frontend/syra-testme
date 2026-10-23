@@ -8,6 +8,9 @@ os.environ.setdefault("JWT_SECRET", "test-secret-key-with-at-least-32-chars")
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://postgres:password@localhost:5432/syra_lms")
 os.environ.setdefault("AUTO_APPLY_MIGRATIONS", "false")
 os.environ.setdefault("PRECHECK_ALLOW_TEST_BYPASS", "true")
+# Forced, not defaulted: the rate limiter fixes its storage when src.app.core.limiter is imported, and tests
+# must never count in (or reset) a developer's Redis picked up from REDIS_URL or a CWD .env.
+os.environ["RATE_LIMIT_STORAGE_URI"] = "memory://"
 
 CURRENT_FILE = Path(__file__).resolve()
 REPO_ROOT = next(
@@ -54,6 +57,17 @@ from src.app.models import (
     User,
 )
 from tests.postgres_test_utils import create_test_engine, drop_postgres_database
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    # The limiter is a process-wide singleton and every TestClient request has the same key,
+    # so every test starts (and ends) with empty buckets.
+    from src.app.core.limiter import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture()

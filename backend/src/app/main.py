@@ -283,10 +283,19 @@ class EnsureCORSHeaders(BaseHTTPMiddleware):
 app.add_middleware(EnsureCORSHeaders)
 
 
+def _retry_after_seconds(exc: RateLimitExceeded) -> int:
+    try:
+        return max(1, int(exc.limit.limit.get_expiry()))  # window length, e.g. 60 for "N/minute"
+    except Exception:
+        return 60
+
+
 @app.exception_handler(RateLimitExceeded)
-async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    # Sync on purpose: slowapi's middleware path replaces coroutine handlers with its own
+    # {"error": ...} body; a sync handler keeps {"detail": ...} on every path.
     origin = request.headers.get("origin", "")
-    headers: dict[str, str] = {"Retry-After": str(exc.detail or "60")}
+    headers: dict[str, str] = {"Retry-After": str(_retry_after_seconds(exc))}
     if _origin_is_allowed(origin):
         headers["Access-Control-Allow-Origin"] = origin
         headers["Access-Control-Allow-Credentials"] = "true"

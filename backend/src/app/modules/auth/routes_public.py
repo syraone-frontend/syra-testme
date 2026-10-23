@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import asyncio
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
@@ -33,7 +31,23 @@ from ...core.i18n import translate as _t
 
 
 router = APIRouter()
-settings = get_settings()
+
+
+# NOTE: no `from __future__ import annotations` in this module. slowapi's wrapper carries its own
+# __globals__, so FastAPI could not resolve string annotations through it (request bodies would
+# turn into query params and /openapi.json would fail). Keep @router.* OUTERMOST, @limiter.limit
+# inside it, otherwise FastAPI registers the undecorated function and the limit never runs.
+# The limits are callables so each request reads the current settings value.
+def _login_rate_limit() -> str:
+    return get_settings().RATE_LIMIT_LOGIN
+
+
+def _refresh_rate_limit() -> str:
+    return get_settings().RATE_LIMIT_REFRESH
+
+
+def _forgot_rate_limit() -> str:
+    return get_settings().RATE_LIMIT_FORGOT
 
 
 def _service_from_db(db=Depends(get_db_dep)) -> AuthService:
@@ -61,8 +75,8 @@ def signup_status(service: AuthService = Depends(_service_from_db)):
     return service.signup_status()
 
 
-@limiter.limit(settings.RATE_LIMIT_LOGIN)
 @router.post("/signup", response_model=Message)
+@limiter.limit(_login_rate_limit)
 def signup(
     request: Request,
     body: SignupRequest,
@@ -74,8 +88,8 @@ def signup(
     return Message(detail=_t("signup_successful", request))
 
 
-@limiter.limit(settings.RATE_LIMIT_LOGIN)
 @router.post("/login", response_model=Token)
+@limiter.limit(_login_rate_limit)
 def login(
     request: Request,
     body: LoginRequest,
@@ -84,8 +98,8 @@ def login(
     return service.login(body, request_ip=_request_ip(request))
 
 
-@limiter.limit(settings.RATE_LIMIT_REFRESH)
 @router.post("/refresh", response_model=TokenRefresh)
+@limiter.limit(_refresh_rate_limit)
 def refresh(
     request: Request,
     body: RefreshRequest,
@@ -121,8 +135,8 @@ def change_password(
     return response
 
 
-@limiter.limit(settings.RATE_LIMIT_FORGOT)
 @router.post("/forgot-password", status_code=202, response_model=Message)
+@limiter.limit(_forgot_rate_limit)
 def forgot_password(
     request: Request,
     body: ForgotPasswordRequest,
@@ -141,8 +155,8 @@ def forgot_password(
     return Message(detail=_t("reset_link_sent", request))
 
 
-@limiter.limit(settings.RATE_LIMIT_LOGIN)
 @router.post("/reset-password", response_model=Message)
+@limiter.limit(_login_rate_limit)
 def reset_password(
     request: Request,
     body: ResetPasswordRequest,
