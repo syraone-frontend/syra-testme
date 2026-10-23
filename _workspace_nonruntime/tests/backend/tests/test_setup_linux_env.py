@@ -157,7 +157,9 @@ def test_production_mode_marks_app_env_and_disables_bypass(tmp_path):
     assert is_production_like(stack) is True
 
 
-def _run_seed_demo_data(*, run_local_db: str, force: str = "0", allow_remote_db: str | None = None) -> str:
+def _run_seed_demo_data(
+    *, run_local_db: str, force: str = "0", allow_remote_db: str | None = None, app_env: str = "local"
+) -> str:
     """Run only the seed_demo_data function from setup-linux.sh, with log/compose stubbed, and return its output."""
     script = (REPO_ROOT / SETUP_SCRIPT).read_text(encoding="utf-8")
     function = re.search(r"^seed_demo_data\(\) \{\n.*?^\}\n", script, re.S | re.M)
@@ -166,7 +168,7 @@ def _run_seed_demo_data(*, run_local_db: str, force: str = "0", allow_remote_db:
         "set -euo pipefail\n"
         "log() { printf '[setup-linux] %s\\n' \"$*\"; }\n"
         "compose() { printf 'COMPOSE %s\\n' \"$*\"; }\n"
-        f"REPO_ROOT=/repo SEED_DEMO_DATA=1 SEED_FORCE={force} RUN_LOCAL_DB={run_local_db}\n"
+        f"REPO_ROOT=/repo SEED_DEMO_DATA=1 SEED_FORCE={force} RUN_LOCAL_DB={run_local_db} APP_ENV_VALUE={app_env}\n"
         f"{function.group(0)}\n"
         "seed_demo_data\n"
     )
@@ -195,6 +197,25 @@ def test_seed_demo_data_seeds_an_external_database_only_with_the_override(force)
     assert "COMPOSE run --rm -T -e SYRA_SEED_ALLOW_REMOTE_DB " in output  # name only: the value is never inlined
     assert "scripts/seed_mass_data.py" in output
     assert output.rstrip().endswith("--force") is (force == "1")
+
+
+@pytest.mark.parametrize("run_local_db", ["0", "1"])
+@pytest.mark.parametrize("app_env", ["production", "prod", "Production"])
+def test_seed_demo_data_never_runs_on_a_production_app_env(run_local_db, app_env):
+    # The seed script refuses APP_ENV=production anyway; refusing here keeps set -e from failing the run after the
+    # services were already replaced. SYRA_SEED_ALLOW_REMOTE_DB=1 does not override it.
+    output = _run_seed_demo_data(run_local_db=run_local_db, allow_remote_db="1", app_env=app_env)
+
+    assert "WARNING: refusing to seed demo data" in output
+    assert "APP_ENV" in output
+    assert "COMPOSE" not in output
+
+
+def test_usage_says_the_remote_seed_override_needs_a_non_production_app_env():
+    script = (REPO_ROOT / SETUP_SCRIPT).read_text(encoding="utf-8")
+    line = next(line for line in script.splitlines() if line.startswith("- SYRA_SEED_ALLOW_REMOTE_DB="))
+
+    assert "SYRA_APP_ENV" in line
 
 
 def test_seed_demo_data_still_seeds_the_bundled_database():

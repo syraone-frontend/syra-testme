@@ -75,7 +75,7 @@ Environment overrides:
 - SYRA_BUILD_SHA (commit reported by /api/version; default: the checked-out HEAD)
 - SYRA_SEED_DEMO_DATA=0|1
 - SYRA_SEED_FORCE=0|1
-- SYRA_SEED_ALLOW_REMOTE_DB=0|1 (seed demo data into an external database; disposable databases only)
+- SYRA_SEED_ALLOW_REMOTE_DB=0|1 (seed demo data into an external database; disposable databases only, and only with a non-production SYRA_APP_ENV such as local)
 - SYRA_SEED_LOGIN_USERS=0|1
 - SYRA_RESET_LOGIN_PASSWORDS=0|1
 - SYRA_ADMIN_PASSWORD
@@ -356,6 +356,15 @@ require_http_200() {
 seed_demo_data() {
   if [[ "$SEED_DEMO_DATA" != "1" ]]; then
     log "Skipping demo seed because SYRA_SEED_DEMO_DATA=${SEED_DEMO_DATA}."
+    return
+  fi
+
+  # seed_mass_data.py refuses APP_ENV=production whatever the override says; refuse here instead, so set -e
+  # cannot fail the run after the services were already replaced.
+  local app_env="${APP_ENV_VALUE:-}"
+  app_env="${app_env,,}"
+  if [[ "$app_env" == "production" || "$app_env" == "prod" ]]; then
+    log "WARNING: refusing to seed demo data because APP_ENV=${APP_ENV_VALUE} (production-like stack; set SYRA_APP_ENV=local only for a disposable database)."
     return
   fi
 
