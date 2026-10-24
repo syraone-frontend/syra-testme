@@ -381,3 +381,54 @@ def test_instructor_who_does_not_own_the_exam_cannot_verify_identity(client, mak
 def test_verify_identity_unknown_attempt_is_404(client, admin_headers, stub_identity_photo):
     response = _verify_identity(client, admin_headers, uuid.uuid4())
     assert response.status_code == 404
+
+
+# --------------------------------------------------------------------------- matching engine ERROR per check
+
+
+def _fake_signatures(monkeypatch, selfie_mode: str, id_mode: str):
+    """Replace the signature function: the selfie is computed first (precheck.py), then the ID."""
+    dims = {"deepface": 512, "mediapipe": 120, "haar": 4096}
+    modes = iter([selfie_mode, id_mode])
+
+    def _signature(_img, *, use_detection=False):
+        mode = next(modes)
+        return (None if mode == "none" else [1.0] + [0.0] * (dims[mode] - 1)), mode
+
+    monkeypatch.setattr(precheck_routes, "_compute_signature_with_fallback", _signature)
+
+
+def _engine_errors(caplog):
+    return [
+        r.getMessage() for r in caplog.records
+        if r.levelno == logging.ERROR and r.getMessage().startswith("Identity check for attempt ")
+    ]
+
+
+# Same dimensions on both sides, so the dimension-mismatch retry (real MediaPipe) never runs; "none" = no face found.
+@pytest.mark.parametrize("selfie_mode,id_mode", [("mediapipe", "mediapipe"), ("haar", "haar"), ("deepface", "none")])
+def test_precheck_logs_one_error_when_matching_did_not_use_deepface(
+    client, learner_headers, identity_attempt, identity_env, monkeypatch, caplog, selfie_mode, id_mode
+):
+    _fake_signatures(monkeypatch, selfie_mode, id_mode)
+    with caplog.at_level(logging.INFO):
+        response = client.post(f"/api/precheck/{identity_attempt.id}", headers=learner_headers, json=_precheck_payload())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["signature_mode"] == {"selfie": selfie_mode, "id": id_mode}  # response unchanged
+    assert _engine_errors(caplog) == [
+        f"Identity check for attempt {identity_attempt.id} used {selfie_mode}/{id_mode} matching instead of DeepFace"
+    ]
+
+
+def test_precheck_logs_no_engine_error_when_both_signatures_are_deepface(
+    client, learner_headers, identity_attempt, identity_env, monkeypatch, caplog
+):
+    _fake_signatures(monkeypatch, "deepface", "deepface")
+    with caplog.at_level(logging.INFO):
+        response = client.post(f"/api/precheck/{identity_attempt.id}", headers=learner_headers, json=_precheck_payload())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["signature_mode"] == {"selfie": "deepface", "id": "deepface"}
+    assert response.json()["face_match_score"] == pytest.approx(0.0)
+    assert _engine_errors(caplog) == []
