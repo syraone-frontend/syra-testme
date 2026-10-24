@@ -850,7 +850,7 @@ def test_verify_identity_on_removed_attempt_returns_409_not_500(
 
     monkeypatch.setattr(attempts_routes.settings, "PRECHECK_ALLOW_TEST_BYPASS", True)
     monkeypatch.setattr(attempts_routes, "_face_present", _face_present_then_removed)
-    monkeypatch.setattr(attempts_routes, "compute_face_signature", lambda _raw: [0.1, 0.2, 0.3])
+    monkeypatch.setattr(attempts_routes, "compute_live_face_signature", lambda _raw: [0.1, 0.2, 0.3])
     monkeypatch.setattr(attempts_routes, "_save_identity_photo", lambda *_a, **_k: None)
 
     response = client.post(

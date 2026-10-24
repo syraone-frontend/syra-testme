@@ -410,10 +410,10 @@ class ProctoringOrchestrator:
         face_model = get_face_model()
         obj_model = self.object_detector._get_model()
         logger.info(
-            "Orchestrator init — face_model=%s, object_model=%s, deepface=%s, mediapipe=%s",
+            "Orchestrator init — face_model=%s, object_model=%s, face_verify=%s, mediapipe=%s",
             "OK" if face_model is not None else "UNAVAILABLE",
             "OK" if obj_model is not None else "UNAVAILABLE",
-            "OK" if self.face_verifier._use_deepface else "off/unavailable",
+            self.face_verifier.method if self.face_verifier.enabled else "off",
             "OK" if self._shared_mesh is not None else "UNAVAILABLE",
         )
 
@@ -593,7 +593,7 @@ class ProctoringOrchestrator:
                 except Exception:
                     logger.exception("Frame %d: emotion detector failed", self._frame_count)
 
-            # Face verification — passes landmarks + frame (DeepFace needs raw pixels)
+            # Face verification: landmark (or Haar crop) comparison with the precheck baseline; never DeepFace per frame
             if self.enable_face_verify and face_count > 0:
                 try:
                     if shared_lm is not None:

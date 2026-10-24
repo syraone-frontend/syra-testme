@@ -272,6 +272,22 @@ def _compute_signature_with_fallback(img_bgr: np.ndarray, *, use_detection: bool
     return None, "none"
 
 
+def _live_face_baseline(selfie_img: np.ndarray, selfie_vec: list[float] | None, selfie_mode: str) -> list[float] | None:
+    """The selfie signature stored for live proctoring (``attempt.face_signature``): landmarks or Haar, never DeepFace.
+
+    Live ``FaceVerifier`` compares each frame in the baseline's own space, and DeepFace on every frame (~0.8 s
+    of CPU) would saturate the shared inference worker. So the DeepFace embedding is used only for the
+    ID-vs-selfie match; live use gets what was stored while DeepFace could not run: the selfie's MediaPipe
+    landmark vector (120-D), or the Haar crop (4096-D) when MediaPipe finds no face.
+    """
+    if selfie_mode != "deepface":
+        return selfie_vec  # already that landmark/Haar value (or None)
+    vec = compute_landmark_signature(selfie_img)
+    if vec is not None:
+        return vec
+    return _fallback_face_signature(selfie_img)
+
+
 def _normalized_id_text(text: str | None) -> str:
     if text is None:
         return ""
@@ -578,8 +594,9 @@ async def precheck(
 
             # For the selfie: run DeepFace with detection so it aligns the face properly.
             selfie_vec, selfie_sig_mode = _compute_signature_with_fallback(selfie_img, use_detection=True)
-            # Preserve original selfie embedding for live proctoring face verification
-            selfie_baseline = selfie_vec
+            # Live proctoring baseline, taken before the dimension-mismatch retry below rewrites selfie_vec.
+            # Never the DeepFace embedding: see _live_face_baseline.
+            selfie_baseline = _live_face_baseline(selfie_img, selfie_vec, selfie_sig_mode)
             # For the ID card: pre-crop the face region with Haar first so DeepFace
             # works on just the face, not the whole card (pyramids, text, background).
             # If Haar can't find a face on the card, fall back to full-image detection.
