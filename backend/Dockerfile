@@ -20,6 +20,16 @@ COPY backend/requirements.txt ./requirements.txt
 COPY backend/constraints.txt ./constraints.txt
 RUN pip install --no-cache-dir --default-timeout=180 --retries 10 -r requirements.txt -c constraints.txt
 
+# ── DeepFace Facenet512 weights (cached layer) ──────────
+# Baked in so the first identity check after a deploy does not download ~90 MB from GitHub.
+# deepface keeps weights in $DEEPFACE_HOME/.deepface/weights and only downloads a missing file;
+# with the folders and the file present it writes nothing, so a read-only copy is enough for appuser.
+ENV DEEPFACE_HOME=/opt/deepface
+RUN mkdir -p /opt/deepface && \
+    python -c "from deepface import DeepFace; DeepFace.build_model(model_name='Facenet512')" && \
+    test -s /opt/deepface/.deepface/weights/facenet512_weights.h5 && \
+    chmod -R a+rX /opt/deepface
+
 # ── Application code ────────────────────────────────────
 COPY backend/src/ ./src/
 COPY backend/scripts/ ./scripts/
@@ -28,6 +38,20 @@ COPY backend/alembic.ini ./alembic.ini
 COPY config.yaml ./config.yaml
 COPY backend/yolov8n-face.pt ./yolov8n-face.pt
 COPY backend/yolov8n.pt ./yolov8n.pt
+
+# ── OpenCV cascades for DeepFace ───────────────────────
+# OpenCV 5 wheels ship no cv2/data/*.xml, but DeepFace's "opencv" detector loads the frontal-face
+# and eye cascades from there; without them every DeepFace call fails and identity matching falls
+# back to MediaPipe landmarks, which let different people pass. Copy the vendored files in and
+# fail the build unless both load and DeepFace's detector builds.
+RUN python -c "import shutil, sys, cv2; from pathlib import Path; \
+src = Path('/app/src/app/detection/data'); dst = Path(cv2.__file__).parent / 'data'; dst.mkdir(exist_ok=True); \
+names = ('haarcascade_frontalface_default.xml', 'haarcascade_eye.xml'); \
+[shutil.copyfile(src / name, dst / name) for name in names]; \
+empty = [name for name in names if cv2.CascadeClassifier(str(dst / name)).empty()]; \
+sys.exit(f'OpenCV cascades in {dst} did not load: {empty}') if empty else None; \
+from deepface.models.face_detection.OpenCv import OpenCvClient; OpenCvClient(); \
+print('OpenCV cascades for DeepFace installed in', dst)"
 
 # ── Storage directories ────────────────────────────────
 RUN mkdir -p /app/storage/videos /app/storage/evidence \
