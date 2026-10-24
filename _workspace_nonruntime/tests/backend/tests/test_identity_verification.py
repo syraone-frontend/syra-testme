@@ -32,6 +32,7 @@ FIXTURES_DIR = Path(__file__).resolve().parents[2] / "frontend" / "tests" / "e2e
 SELFIE = FIXTURES_DIR / "ocr-selfie-grace.jpg"      # public-domain Grace Hopper portrait (Wikimedia)
 ID_CARD = FIXTURES_DIR / "ocr-id-card-grace.png"    # synthetic "SYRA ID CARD" with the same face, ID A1234567
 VENDORED_SHA256 = "0f7d4527844eb514d4a4948e822da90fbb16a34a0bbbbc6adc6498747a5aafb0"
+VENDORED_EYE_SHA256 = "71cc64fc305a355dc60067880f6fbbd43dd155bd63ee3844661a1bda34b2fd8c"  # opencv-python 4.x wheel
 UNAVAILABLE_EN = translate("identity_check_unavailable")
 SUCCESS_KEYS = {
     "status", "requirements", "face_match_score", "lighting_ok", "id_verified", "all_pass", "failure_reasons",
@@ -121,6 +122,17 @@ def test_vendored_cascade_file_is_intact():
     data = path.read_bytes()
     assert hashlib.sha256(data).hexdigest() == VENDORED_SHA256  # catches CRLF/whitespace rewrites
     assert b"Intel License Agreement" in data[:4096]  # redistribution notice stays with the file
+
+
+def test_vendored_eye_cascade_file_is_intact_and_loads():
+    # DeepFace's "opencv" detector needs this file in cv2/data; the Docker image copies it there.
+    path = haar_cascade.VENDORED_EYE_CASCADE
+    assert path.is_file()
+    data = path.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == VENDORED_EYE_SHA256  # catches CRLF/whitespace rewrites
+    assert b"Intel License Agreement" in data[:4096]
+    classifier = cv2.CascadeClassifier(str(path))
+    assert not classifier.empty()
 
 
 def test_cascade_loader_prefers_vendored_file():
@@ -299,7 +311,7 @@ def test_face_present_rejects_empty_and_garbage_bytes():
 def stub_identity_photo(monkeypatch):
     # The shim (src.app.api.routes.attempts) forwards these at call time.
     monkeypatch.setattr(attempts_shim, "_face_present", lambda _raw: True)
-    monkeypatch.setattr(attempts_shim, "compute_face_signature", lambda _raw: [0.1, 0.2, 0.3])
+    monkeypatch.setattr(attempts_shim, "compute_live_face_signature", lambda _raw: [0.1, 0.2, 0.3])
     monkeypatch.setattr(attempts_shim, "_save_identity_photo", lambda *_a, **_k: None)
 
 
@@ -369,3 +381,143 @@ def test_instructor_who_does_not_own_the_exam_cannot_verify_identity(client, mak
 def test_verify_identity_unknown_attempt_is_404(client, admin_headers, stub_identity_photo):
     response = _verify_identity(client, admin_headers, uuid.uuid4())
     assert response.status_code == 404
+
+
+# --------------------------------------------------------------------------- matching engine ERROR per check
+
+
+def _fake_signatures(monkeypatch, selfie_mode: str, id_mode: str):
+    """Replace the signature function: the selfie is computed first (precheck.py), then the ID."""
+    dims = {"deepface": 512, "mediapipe": 120, "haar": 4096}
+    modes = iter([selfie_mode, id_mode])
+
+    def _signature(_img, *, use_detection=False):
+        mode = next(modes)
+        return (None if mode == "none" else [1.0] + [0.0] * (dims[mode] - 1)), mode
+
+    monkeypatch.setattr(precheck_routes, "_compute_signature_with_fallback", _signature)
+
+
+def _engine_errors(caplog):
+    return [
+        r.getMessage() for r in caplog.records
+        if r.levelno == logging.ERROR and r.getMessage().startswith("Identity check for attempt ")
+    ]
+
+
+# Same dimensions on both sides, so the dimension-mismatch retry (real MediaPipe) never runs; "none" = no face found.
+@pytest.mark.parametrize("selfie_mode,id_mode", [("mediapipe", "mediapipe"), ("haar", "haar"), ("deepface", "none")])
+def test_precheck_logs_one_error_when_matching_did_not_use_deepface(
+    client, learner_headers, identity_attempt, identity_env, monkeypatch, caplog, selfie_mode, id_mode
+):
+    _fake_signatures(monkeypatch, selfie_mode, id_mode)
+    with caplog.at_level(logging.INFO):
+        response = client.post(f"/api/precheck/{identity_attempt.id}", headers=learner_headers, json=_precheck_payload())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["signature_mode"] == {"selfie": selfie_mode, "id": id_mode}  # response unchanged
+    assert _engine_errors(caplog) == [
+        f"Identity check for attempt {identity_attempt.id} used {selfie_mode}/{id_mode} matching instead of DeepFace"
+    ]
+
+
+def test_precheck_logs_no_engine_error_when_both_signatures_are_deepface(
+    client, learner_headers, identity_attempt, identity_env, monkeypatch, caplog
+):
+    _fake_signatures(monkeypatch, "deepface", "deepface")
+    with caplog.at_level(logging.INFO):
+        response = client.post(f"/api/precheck/{identity_attempt.id}", headers=learner_headers, json=_precheck_payload())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["signature_mode"] == {"selfie": "deepface", "id": "deepface"}
+    assert response.json()["face_match_score"] == pytest.approx(0.0)
+    assert _engine_errors(caplog) == []
+
+
+# --------------------------------------------------------------------------- live proctoring baseline
+
+
+LANDMARK_BASELINE = [0.5] + [0.0] * 119  # 120-D: what compute_landmark_signature returns
+HAAR_BASELINE = [0.25] + [0.0] * 4095    # 4096-D: what _fallback_face_signature returns
+
+
+def _no_call(name):
+    def _fail(*_args, **_kwargs):
+        raise AssertionError(f"{name} must not be called")
+
+    return _fail
+
+
+def test_precheck_stores_landmark_baseline_not_the_deepface_embedding(
+    client, db, learner_headers, identity_attempt, identity_env, monkeypatch, caplog
+):
+    # DeepFace matched ID vs selfie (512-D); live proctoring must get the cheap landmark vector instead,
+    # or FaceVerifier would run DeepFace (~0.8 s CPU) on every live frame.
+    _fake_signatures(monkeypatch, "deepface", "deepface")
+    seen = []
+    monkeypatch.setattr(precheck_routes, "compute_landmark_signature", lambda img: seen.append(img.shape) or LANDMARK_BASELINE)
+    monkeypatch.setattr(precheck_routes, "_fallback_face_signature", _no_call("_fallback_face_signature"))
+    with caplog.at_level(logging.INFO):
+        response = client.post(f"/api/precheck/{identity_attempt.id}", headers=learner_headers, json=_precheck_payload())
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["signature_mode"] == {"selfie": "deepface", "id": "deepface"}  # the match itself is unchanged
+    assert body["face_match_score"] == pytest.approx(0.0)
+    assert _engine_errors(caplog) == []
+    assert seen == [cv2.imread(str(SELFIE), cv2.IMREAD_COLOR).shape]  # computed from the selfie, once
+    assert _reload(db, identity_attempt).face_signature == LANDMARK_BASELINE
+
+
+def test_precheck_stores_haar_baseline_when_mediapipe_finds_no_face_and_deepface_matched(
+    client, db, learner_headers, identity_attempt, identity_env, monkeypatch
+):
+    _fake_signatures(monkeypatch, "deepface", "deepface")
+    monkeypatch.setattr(precheck_routes, "compute_landmark_signature", lambda _img: None)
+    monkeypatch.setattr(precheck_routes, "_fallback_face_signature", lambda _img: HAAR_BASELINE)
+    response = client.post(f"/api/precheck/{identity_attempt.id}", headers=learner_headers, json=_precheck_payload())
+
+    assert response.status_code == 200, response.text
+    stored = _reload(db, identity_attempt).face_signature
+    assert stored == HAAR_BASELINE and len(stored) != 512
+
+
+@pytest.mark.parametrize("mode", ["mediapipe", "haar"])
+def test_precheck_keeps_storing_the_selfie_signature_when_matching_did_not_use_deepface(
+    client, db, learner_headers, identity_attempt, identity_env, monkeypatch, mode
+):
+    # What prod stores today (DeepFace never ran there): the selfie's own landmark/Haar signature, not recomputed.
+    _fake_signatures(monkeypatch, mode, mode)
+    monkeypatch.setattr(precheck_routes, "compute_landmark_signature", _no_call("compute_landmark_signature"))
+    response = client.post(f"/api/precheck/{identity_attempt.id}", headers=learner_headers, json=_precheck_payload())
+
+    assert response.status_code == 200, response.text
+    dims = {"mediapipe": 120, "haar": 4096}
+    assert _reload(db, identity_attempt).face_signature == [1.0] + [0.0] * (dims[mode] - 1)
+
+
+class _CountingDeepFace:
+    calls = 0
+
+    @classmethod
+    def represent(cls, **_kwargs):
+        cls.calls += 1
+        return [{"embedding": [1.0] + [0.0] * 511}]
+
+
+def test_verify_identity_stores_landmark_signature_even_when_deepface_works(
+    client, db, admin_headers, identity_attempt, monkeypatch
+):
+    monkeypatch.setattr(attempts_impl.settings, "PRECHECK_ALLOW_TEST_BYPASS", False)
+    monkeypatch.setattr(attempts_shim, "_face_present", lambda _raw: True)
+    monkeypatch.setattr(attempts_shim, "_save_identity_photo", lambda *_a, **_k: None)
+    _CountingDeepFace.calls = 0
+    monkeypatch.setattr(face_verification, "_get_deepface_class", lambda: _CountingDeepFace)
+    monkeypatch.setattr(face_verification, "_embedding_via_landmarks", lambda _frame: LANDMARK_BASELINE)
+
+    response = _verify_identity(client, admin_headers, identity_attempt.id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["identity_verified"] is True
+    assert _reload(db, identity_attempt).face_signature == LANDMARK_BASELINE
+    assert _CountingDeepFace.calls == 0

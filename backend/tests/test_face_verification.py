@@ -90,8 +90,9 @@ def test_face_verifier_emits_one_alert_per_mismatch_episode(monkeypatch) -> None
     assert recovered["event_type"] == "FACE_MATCH_RECOVERED"
 
 
-def test_face_verifier_deepface_uses_opencv_backend(monkeypatch) -> None:
-    """Live embeddings must use detector_backend='opencv' so they match enrollment."""
+def test_face_verifier_never_runs_deepface_on_live_frames_for_a_512d_baseline(monkeypatch) -> None:
+    """DeepFace costs ~0.8 s of CPU per frame on the shared inference worker: a 512-D (DeepFace) baseline
+    disables live verification for the session instead of running it or alerting on every frame."""
     baseline = np.zeros(512, dtype=np.float32)
     baseline[0] = 1.0
     monkeypatch.setattr(face_verification, "_get_deepface_class", lambda: object())
@@ -107,25 +108,8 @@ def test_face_verifier_deepface_uses_opencv_backend(monkeypatch) -> None:
     monkeypatch.setattr(face_verification, "_embedding_via_deepface", fake_deepface_embedding)
 
     dummy_frame = np.zeros((64, 64, 3), dtype=np.uint8)
-    verifier.process_ndarray(dummy_frame)
-
-    assert used_backends == ["opencv"], f"Expected opencv backend, got {used_backends}"
-
-
-def test_face_verifier_deepface_match_no_alert(monkeypatch) -> None:
-    """Same face with opencv backend should produce no alert."""
-    baseline = np.zeros(512, dtype=np.float32)
-    baseline[0] = 1.0
-    monkeypatch.setattr(face_verification, "_get_deepface_class", lambda: object())
-    verifier = face_verification.FaceVerifier(baseline=baseline.tolist(), enabled=True)
-    verifier._mesh = None
-
-    def fake_deepface_embedding(_frame, *, detector_backend="skip"):
-        return baseline.tolist()
-
-    monkeypatch.setattr(face_verification, "_embedding_via_deepface", fake_deepface_embedding)
-
-    dummy_frame = np.zeros((64, 64, 3), dtype=np.uint8)
-    assert verifier.process_ndarray(dummy_frame) is None
-    assert verifier.process_ndarray(dummy_frame) is None
-    assert verifier.process_ndarray(dummy_frame) is None
+    assert verifier.enabled is False
+    for _ in range(3):
+        assert verifier.process_ndarray(dummy_frame) is None
+        assert verifier.process_landmarks(None, frame=dummy_frame) is None
+    assert used_backends == []

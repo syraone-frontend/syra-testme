@@ -48,7 +48,10 @@ def _get_deepface_class():
         _DeepFace = deepface_class
         logger.info("DeepFace face verification available (model=%s)", _deepface_model_name)
     except Exception as exc:
-        logger.warning("DeepFace unavailable (%s) - falling back to landmark verification", exc)
+        logger.error(
+            "DeepFace unavailable (%s) - falling back to MediaPipe landmark matching, which is weak at telling people apart",
+            exc,
+        )
         _DeepFace = None
     return _DeepFace
 
@@ -95,8 +98,9 @@ def _embedding_via_deepface(
             return emb.tolist()
     except Exception as exc:
         if not _deepface_warned:
-            logger.warning(
-                "DeepFace represent() failed (backend=%s): %s - falling back to landmarks",
+            logger.error(
+                "DeepFace represent() failed (backend=%s): %s - falling back to MediaPipe landmark matching, "
+                "which is weak at telling people apart",
                 detector_backend,
                 exc,
             )
@@ -227,13 +231,31 @@ def compute_face_signature_detected(frame_bgr: np.ndarray) -> Optional[list[floa
                     emb /= norm
                 return emb.tolist()
         except Exception as exc:
-            logger.warning("DeepFace with detection failed: %s - trying landmarks", exc)
+            logger.error(
+                "DeepFace with detection failed: %s - falling back to MediaPipe landmark matching, "
+                "which is weak at telling people apart",
+                exc,
+            )
     return _embedding_via_landmarks(frame_bgr)
 
 
 def compute_landmark_signature(frame_bgr: np.ndarray) -> Optional[list[float]]:
     """Return a 120-D MediaPipe FaceMesh landmark embedding from a BGR ndarray."""
     return _embedding_via_landmarks(frame_bgr)
+
+
+def compute_live_face_signature(frame_bytes: bytes) -> Optional[list[float]]:
+    """Baseline for live proctoring from one photo: the 120-D landmark vector, never a DeepFace embedding.
+
+    ``FaceVerifier`` compares every live frame with the stored baseline in the baseline's own space, so a 512-D
+    DeepFace baseline would cost one DeepFace inference (~0.8 s of CPU) per frame on the shared inference worker.
+    This is what ``compute_face_signature`` returned while DeepFace could not run (landmarks or None).
+    """
+    np_arr = np.frombuffer(frame_bytes, np.uint8)
+    frame = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+    if frame is None:
+        return None
+    return _embedding_via_landmarks(frame)
 
 
 def cosine_distance(v1: np.ndarray, v2: np.ndarray) -> float:
@@ -246,25 +268,31 @@ def cosine_distance(v1: np.ndarray, v2: np.ndarray) -> float:
 
 
 class FaceVerifier:
-    """Compare a live face against a pre-enrolled identity embedding."""
+    """Compare a live face against a pre-enrolled identity embedding.
 
-    _DEEPFACE_THRESHOLD = float(os.environ.get("DEEPFACE_VERIFY_THRESHOLD", "0.30"))
+    Live frames are compared with MediaPipe landmarks (120-D baseline) or a Haar crop (4096-D baseline), both
+    cheap. DeepFace is never run per frame: at ~0.8 s of CPU per frame it would saturate the single shared
+    inference worker. The precheck stores a landmark/Haar baseline for live use; a 512-D DeepFace baseline
+    (never written by current code) disables live face verification for the session, with one WARNING.
+    """
+
     _LANDMARK_THRESHOLD = 0.18
     _HAAR_THRESHOLD = 0.18
 
     def __init__(self, baseline: list[float] | None, threshold: float | None = None, enabled: bool = True):
+        if enabled and baseline is not None and len(baseline) == 512:
+            # Comparing it with live landmarks would raise a HIGH dimension-mismatch alert on every frame.
+            logger.warning(
+                "Live face verification disabled for this session: the stored baseline is a 512-D DeepFace "
+                "embedding, and DeepFace is too slow to run on every live frame"
+            )
+            enabled = False
         self.enabled = enabled and baseline is not None
         self.baseline = np.array(baseline, dtype=np.float32) if baseline is not None else None
-        self._use_deepface = _get_deepface_class() is not None and (baseline is not None and len(baseline) == 512)
         self._use_haar = baseline is not None and len(baseline) == 4096
+        self.method = "haar" if self._use_haar else "landmark"
 
-        if self._use_deepface:
-            # DeepFace 512-D cosine distance has different characteristics than
-            # the 40-landmark vector — always use the DeepFace-specific threshold
-            # so that the generic config value (designed for landmarks) doesn't
-            # make identity matching unreasonably strict and produce false mismatches.
-            self.threshold = self._DEEPFACE_THRESHOLD
-        elif self._use_haar:
+        if self._use_haar:
             # Keep a minimum floor when the enrolled identity had to fall back to
             # a low-fidelity Haar crop so live frames can still be compared.
             self.threshold = max(float(threshold) if threshold is not None else self._LANDMARK_THRESHOLD, self._HAAR_THRESHOLD)
@@ -294,10 +322,6 @@ class FaceVerifier:
     def _get_live_embedding(self, frame: np.ndarray) -> Optional[np.ndarray]:
         if self._use_haar:
             emb = _embedding_via_haar(frame)
-            if emb is not None:
-                return np.array(emb, dtype=np.float32)
-        elif self._use_deepface:
-            emb = _embedding_via_deepface(frame, detector_backend="opencv")
             if emb is not None:
                 return np.array(emb, dtype=np.float32)
         if self._mesh is None:
@@ -330,7 +354,7 @@ class FaceVerifier:
                 return None
             if self._consecutive_mismatches >= self._consecutive_required:
                 self._mismatching = True
-                method = "neural" if self._use_deepface else ("haar" if self._use_haar else "landmark")
+                method = self.method
                 return {
                     "event_type": "FACE_MISMATCH",
                     "severity": "HIGH",
@@ -364,15 +388,11 @@ class FaceVerifier:
         return self._compare_embedding(live_vec)
 
     def process_landmarks(self, landmarks, frame: np.ndarray | None = None) -> dict | None:
-        """Use pre-computed FaceMesh landmarks and fall back to DeepFace when a frame is available."""
+        """Compare pre-computed FaceMesh landmarks. ``frame`` is accepted for callers' sake and not used."""
         if not self.enabled or self.baseline is None:
             return None
         live_vec = None
-        if self._use_deepface and frame is not None:
-            emb = _embedding_via_deepface(frame, detector_backend="opencv")
-            if emb is not None:
-                live_vec = np.array(emb, dtype=np.float32)
-        if live_vec is None and landmarks is not None:
+        if landmarks is not None:
             vec = _landmark_vector(landmarks)
             if vec is not None:
                 live_vec = vec

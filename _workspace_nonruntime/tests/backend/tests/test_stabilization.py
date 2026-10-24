@@ -1528,10 +1528,10 @@ def test_verify_identity_marks_precheck_fields_for_submit(monkeypatch):
             pass
 
     original_face_present = attempts_routes._face_present
-    original_compute_face_signature = attempts_routes.compute_face_signature
+    original_compute_live_face_signature = attempts_routes.compute_live_face_signature
     original_save_identity_photo = attempts_routes._save_identity_photo
     attempts_routes._face_present = lambda _raw: True
-    attempts_routes.compute_face_signature = lambda _raw: [0.1, 0.2, 0.3]
+    attempts_routes.compute_live_face_signature = lambda _raw: [0.1, 0.2, 0.3]
     attempts_routes._save_identity_photo = lambda *_args, **_kwargs: None
     try:
         payload = "data:image/jpeg;base64," + base64.b64encode(b"fake-image").decode()
@@ -1545,7 +1545,7 @@ def test_verify_identity_marks_precheck_fields_for_submit(monkeypatch):
         )
     finally:
         attempts_routes._face_present = original_face_present
-        attempts_routes.compute_face_signature = original_compute_face_signature
+        attempts_routes.compute_live_face_signature = original_compute_live_face_signature
         attempts_routes._save_identity_photo = original_save_identity_photo
 
     assert attempt.id_verified is True

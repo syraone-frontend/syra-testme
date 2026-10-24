@@ -24,7 +24,7 @@ from .core.environment import startup_safety_warnings
 from .core.logging import setup_logging
 from .core.limiter import limiter
 from .core.security import verify_token
-from .services.proctoring_readiness import inference_worker_status, video_storage_status
+from .services.proctoring_readiness import identity_matching_status, inference_worker_status, video_storage_status
 from .db.session import SessionLocal
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.pool import NullPool
@@ -439,6 +439,22 @@ def _log_identity_face_detector_status() -> None:
         logger.info("Identity check face detector loaded from %s", source)
 
 
+def _log_identity_matching_status() -> None:
+    """Say once per worker whether identity checks match faces with DeepFace or the weak fallback. Never raises."""
+    try:
+        status = identity_matching_status()
+    except Exception:
+        logger.exception("Could not determine the identity matching engine")
+        return
+    if status["engine"] == "deepface":
+        logger.info("Identity matching engine: DeepFace (Facenet512)")
+    else:
+        logger.error(
+            "Identity matching is using the weak fallback (%s): different people can pass the identity check",
+            status["reason"],
+        )
+
+
 def _log_proctoring_readiness() -> None:
     """Log an ERROR when recording uploads or the inference worker cannot work. Never raises.
 
@@ -486,12 +502,13 @@ def _run_startup_initialization_once_per_container(*, is_test_env: bool) -> None
     """Serialize startup init so gunicorn workers do not race migrations.
 
     The safety lines are logged first, on every boot: the marker below survives container restarts and VM
-    reboots, and an ignored test-only switch must still be reported then. The identity face-detector status
-    and the proctoring readiness (video storage, inference worker) are logged here too, for the same reason: one
-    line per worker on every boot.
+    reboots, and an ignored test-only switch must still be reported then. The identity face-detector status, the
+    identity matching engine and the proctoring readiness (video storage, inference worker) are logged here too,
+    for the same reason: one line per worker on every boot.
     """
     _log_startup_safety()
     _log_identity_face_detector_status()
+    _log_identity_matching_status()
     _log_proctoring_readiness()
     marker_path = Path(os.getenv("SYRA_STARTUP_INIT_MARKER", "/tmp/syra-startup-init.done"))
     lock_path = Path(os.getenv("SYRA_STARTUP_INIT_LOCK", "/tmp/syra-startup-init.lock"))

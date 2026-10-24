@@ -1,4 +1,4 @@
-from ...detection.face_verification import compute_face_signature as _compute_face_signature
+from ...detection.face_verification import compute_live_face_signature as _compute_live_face_signature
 from ...modules.attempts import routes_public as _impl
 from ...modules.attempts import routes_admin as _admin_impl
 from ...modules.attempts.routes_public import (
@@ -34,13 +34,13 @@ async def _save_identity_photo(*args, **kwargs):
     return await _original_save_identity_photo(*args, **kwargs)
 
 
-def compute_face_signature(image_bytes: bytes):
-    return _compute_face_signature(image_bytes)
+def compute_live_face_signature(image_bytes: bytes):
+    return _compute_live_face_signature(image_bytes)
 
 
 _impl._face_present = lambda image_bytes: _face_present(image_bytes)
 _impl._save_identity_photo = lambda *args, **kwargs: _save_identity_photo(*args, **kwargs)
-_impl.compute_face_signature = lambda image_bytes: compute_face_signature(image_bytes)
+_impl.compute_live_face_signature = lambda image_bytes: compute_live_face_signature(image_bytes)
 
 _enforce_attempt_access = _impl._enforce_attempt_access
 _create_attempt_record = _impl._create_attempt_record
@@ -71,7 +71,7 @@ __all__ = [
     "import_attempts",
     "_face_present",
     "_save_identity_photo",
-    "compute_face_signature",
+    "compute_live_face_signature",
     "_enforce_attempt_access",
     "_create_attempt_record",
     "_auto_score_attempt",

@@ -57,7 +57,7 @@ from ...schemas import (
     Message,
 )
 from ...api.deps import ensure_exam_owner, ensure_permission, get_current_user, get_db_dep, require_permission, require_role, parse_uuid_param, normalize_utc_datetime
-from ...detection.face_verification import compute_face_signature
+from ...detection.face_verification import compute_live_face_signature
 from ...detection.haar_cascade import load_frontal_face_cascade
 from ...services.attempt_lifecycle import (
     CloseOutcome,
@@ -1834,7 +1834,8 @@ async def verify_identity(
     if not _face_present(raw_bytes):
         raise HTTPException(status_code=400, detail=_t("face_not_detected"))
 
-    signature = compute_face_signature(raw_bytes)
+    # Stored as the live proctoring baseline: landmarks, never a DeepFace embedding (see compute_live_face_signature).
+    signature = compute_live_face_signature(raw_bytes)
 
     saved_photo = _save_identity_photo(str(attempt_pk), photo_base64)
     if inspect.isawaitable(saved_photo):
