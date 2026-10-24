@@ -612,6 +612,13 @@ async def precheck(
                         selfie_vec, selfie_sig_mode = selfie_hr, "haar"
                         id_vec, id_sig_mode = id_hr, "haar"
 
+            if selfie_sig_mode != "deepface" or id_sig_mode != "deepface":
+                # The fallbacks (MediaPipe landmarks, Haar crops) cannot reliably tell different people apart.
+                logger.error(
+                    "Identity check for attempt %s used %s/%s matching instead of DeepFace",
+                    attempt_id, selfie_sig_mode, id_sig_mode,
+                )
+
             match_score = 1.0
             face_match = False
             # ID-vs-selfie threshold: real-world same-person distances range from

@@ -48,7 +48,10 @@ def _get_deepface_class():
         _DeepFace = deepface_class
         logger.info("DeepFace face verification available (model=%s)", _deepface_model_name)
     except Exception as exc:
-        logger.warning("DeepFace unavailable (%s) - falling back to landmark verification", exc)
+        logger.error(
+            "DeepFace unavailable (%s) - falling back to MediaPipe landmark matching, which is weak at telling people apart",
+            exc,
+        )
         _DeepFace = None
     return _DeepFace
 
@@ -95,8 +98,9 @@ def _embedding_via_deepface(
             return emb.tolist()
     except Exception as exc:
         if not _deepface_warned:
-            logger.warning(
-                "DeepFace represent() failed (backend=%s): %s - falling back to landmarks",
+            logger.error(
+                "DeepFace represent() failed (backend=%s): %s - falling back to MediaPipe landmark matching, "
+                "which is weak at telling people apart",
                 detector_backend,
                 exc,
             )
@@ -227,7 +231,11 @@ def compute_face_signature_detected(frame_bgr: np.ndarray) -> Optional[list[floa
                     emb /= norm
                 return emb.tolist()
         except Exception as exc:
-            logger.warning("DeepFace with detection failed: %s - trying landmarks", exc)
+            logger.error(
+                "DeepFace with detection failed: %s - falling back to MediaPipe landmark matching, "
+                "which is weak at telling people apart",
+                exc,
+            )
     return _embedding_via_landmarks(frame_bgr)
 
 

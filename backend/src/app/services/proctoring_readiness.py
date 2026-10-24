@@ -1,11 +1,13 @@
 """Readiness probes for the proctoring pipeline, reported by ``GET /api/health`` and logged at startup.
 
-Both probes are best effort and never raise: a broken probe must not turn a health check into an outage.
+Every probe is best effort and never raises: a broken probe must not turn a health check into an outage.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import logging
+import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -53,6 +55,52 @@ def video_storage_status() -> dict:
         configured = False
         reason = f"unsupported provider '{provider}'"
     return {"provider": provider, "configured": bool(configured), "reason": reason}
+
+
+# DeepFace 0.0.100 looks these up itself: the cascades in ``os.path.dirname(cv2.__file__)/data``
+# (deepface/models/face_detection/OpenCv.py) and the weights in ``$DEEPFACE_HOME/.deepface/weights``, where
+# DEEPFACE_HOME defaults to ``~`` (deepface/commons/folder_utils.py, weight_utils.py).
+_DEEPFACE_CASCADES = ("haarcascade_frontalface_default.xml", "haarcascade_eye.xml")
+_FACENET512_WEIGHTS = os.path.join(".deepface", "weights", "facenet512_weights.h5")
+
+
+def _deepface_installed() -> bool:
+    return importlib.util.find_spec("deepface") is not None
+
+
+def _cv2_data_dir() -> str:
+    import cv2
+
+    return os.path.join(os.path.dirname(cv2.__file__), "data")
+
+
+def _deepface_home() -> str:
+    return os.getenv("DEEPFACE_HOME", os.path.expanduser("~"))
+
+
+def identity_matching_status() -> dict:
+    """Which engine identity checks will match faces with: ``{"engine": "deepface" | "fallback", "reason"}``.
+
+    "deepface" (Facenet512) needs the package, both Haar cascades in cv2's data dir (OpenCV 5 wheels ship
+    none; the Docker image copies the vendored ones in) and the Facenet512 weights already on disk. Anything
+    missing means ``detection.face_verification`` falls back to MediaPipe landmarks, which cannot tell
+    different people apart; ``reason`` says what is missing. Cheap on purpose (no tensorflow/deepface
+    import, a few stat calls), so it is not cached.
+    """
+    try:
+        if not _deepface_installed():
+            return {"engine": "fallback", "reason": "the deepface package is not installed"}
+        data_dir = _cv2_data_dir()
+        missing = [name for name in _DEEPFACE_CASCADES if not os.path.isfile(os.path.join(data_dir, name))]
+        if missing:
+            return {"engine": "fallback", "reason": f"{', '.join(missing)} missing from {data_dir}"}
+        weights = os.path.join(_deepface_home(), _FACENET512_WEIGHTS)
+        if not os.path.isfile(weights):
+            return {"engine": "fallback", "reason": f"Facenet512 weights missing at {weights}"}
+        return {"engine": "deepface", "reason": None}
+    except Exception as exc:
+        logger.warning("Identity matching readiness probe failed: %s", exc)
+        return {"engine": "fallback", "reason": f"readiness probe failed ({type(exc).__name__})"}
 
 
 def _workers_serving_queue(queue: str) -> bool | None:

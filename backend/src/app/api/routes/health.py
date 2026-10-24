@@ -3,7 +3,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ...core.i18n import translate as _t
-from ...services.proctoring_readiness import inference_worker_status, video_storage_status
+from ...services.proctoring_readiness import identity_matching_status, inference_worker_status, video_storage_status
 from ..deps import get_db_dep
 
 router = APIRouter()
@@ -18,6 +18,8 @@ def health():
         # provider and configured only: the reason names env vars, which stay out of the public body.
         "video_storage": {"provider": storage["provider"], "configured": storage["configured"]},
         "inference_worker": inference_worker_status(),
+        # engine only: the reason names filesystem paths, which stay out of the public body (logged at boot).
+        "identity_matching": {"engine": identity_matching_status()["engine"]},
     }
 
 
