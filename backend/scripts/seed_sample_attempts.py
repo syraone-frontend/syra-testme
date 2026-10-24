@@ -1,9 +1,16 @@
 """Seed sample attempts with proctoring events for richer reports."""
+import argparse
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
-from src.app.db.session import SessionLocal
+from src.app.db.session import SessionLocal, engine
 from src.app.models import Attempt, AttemptStatus, ProctoringEvent, SeverityEnum, User, Exam
+from src.app.ops.seed_guard import (
+    add_allow_remote_db_argument,
+    allow_remote_db_requested,
+    assert_safe_to_seed,
+    run_refusing_cleanly,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -11,7 +18,8 @@ def find_exam(session, title="Programming Fundamentals Exam"):
     ex = session.query(Exam).filter(Exam.title == title).first()
     return ex or session.query(Exam).first()
 
-def main():
+def main(*, allow_remote_db: bool = False):
+    assert_safe_to_seed(engine.url, allow_remote_db=allow_remote_db)
     session = SessionLocal()
     try:
         exam = find_exam(session)
@@ -73,4 +81,7 @@ def main():
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
-    main()
+    parser = argparse.ArgumentParser(description="Seed sample attempts with proctoring events.")
+    add_allow_remote_db_argument(parser)
+    args = parser.parse_args()
+    run_refusing_cleanly(main, allow_remote_db=allow_remote_db_requested(args))

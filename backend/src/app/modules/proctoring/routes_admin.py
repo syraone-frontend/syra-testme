@@ -24,7 +24,14 @@ from sqlalchemy import func, case, and_
 from starlette.websockets import WebSocketState
 from sqlalchemy.orm import Session, subqueryload
 
-from ...api.deps import ensure_exam_owner, get_current_user, get_db_dep, require_permission
+from ...api.deps import (
+    ensure_exam_owner,
+    get_current_user,
+    get_db_dep,
+    load_permission_rows,
+    permission_allowed,
+    require_permission,
+)
 from ...models import (
     Attempt,
     AttemptStatus,
@@ -35,6 +42,7 @@ from ...models import (
     User,
 )
 from ...schemas import PaginatedResponse, ProctoringEventRead
+from ...services.attempt_lifecycle import NON_VIOLATION_EVENT_TYPES
 from ...services.audit import write_audit_log
 from ...utils.pagination import MAX_PAGE_SIZE, normalize_pagination
 from ...core.i18n import translate as _t
@@ -101,6 +109,7 @@ def list_proctoring_sessions(
             func.count(case((ProctoringEvent.severity == SeverityEnum.MEDIUM, 1))).label("medium_count"),
             func.count(case((ProctoringEvent.severity == SeverityEnum.LOW, 1))).label("low_count"),
         )
+        .filter(ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES))
         .group_by(ProctoringEvent.attempt_id)
         .subquery()
     )
@@ -354,7 +363,10 @@ def get_exam_proctoring_stats(
             ProctoringEvent.severity,
             func.count(ProctoringEvent.id),
         )
-        .filter(ProctoringEvent.attempt_id.in_(attempt_ids))
+        .filter(
+            ProctoringEvent.attempt_id.in_(attempt_ids),
+            ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES),
+        )
         .group_by(ProctoringEvent.event_type, ProctoringEvent.severity)
         .all()
     )
@@ -374,7 +386,10 @@ def get_exam_proctoring_stats(
             func.count(case((ProctoringEvent.severity == SeverityEnum.MEDIUM, 1))).label("medium"),
             func.count(case((ProctoringEvent.severity == SeverityEnum.LOW, 1))).label("low"),
         )
-        .filter(ProctoringEvent.attempt_id.in_(attempt_ids))
+        .filter(
+            ProctoringEvent.attempt_id.in_(attempt_ids),
+            ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES),
+        )
         .group_by(ProctoringEvent.attempt_id)
         .all()
     )
@@ -523,22 +538,32 @@ async def live_monitor_ws(websocket: WebSocket, attempt_id: str, token: str):
         await websocket.close(code=4403)
         return
 
-    # Authorise: instructor may only watch exams they own
+    # Authorise: the viewer may only watch exams they own, and needs the same
+    # proctoring.admin feature as GET /admin/live. Checked whether or not the
+    # session is live yet; the DB session is released before accept().
+    from ...db.session import get_db
     session_info_check = await live_bus.get_session_info(attempt_id)
-    if session_info_check:
-        from ...db.session import get_db
-        db_gen = get_db()
-        db = next(db_gen)
-        try:
+    db_gen = get_db()
+    db = next(db_gen)
+    try:
+        if session_info_check:
             exam = db.get(Exam, session_info_check.get("exam_id"))
             if not exam or str(exam.created_by_id) != payload.get("sub"):
                 await websocket.close(code=4403)
                 return
-        finally:
-            try:
-                next(db_gen)
-            except StopIteration:
-                pass
+        try:
+            feature_allowed = permission_allowed(load_permission_rows(db), payload.get("role"), "proctoring.admin")
+        except HTTPException:
+            # permissions_config missing or invalid: fail closed, like the HTTP endpoints' 503.
+            feature_allowed = False
+        if not feature_allowed:
+            await websocket.close(code=4403)
+            return
+    finally:
+        try:
+            next(db_gen)
+        except StopIteration:
+            pass
 
     await websocket.accept()
 

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 from ...models import Course, CourseStatus, Exam, ExamStatus, ExamType, Node, Question, QuestionPool, RoleEnum
 from ...schemas import Message, QuestionBase, QuestionPoolCreate, QuestionPoolRead, QuestionRead, BulkQuestionsCreate, BulkQuestionsResult
 from ...services.audit import write_audit_log
+from ...utils.request_ip import get_request_ip
 from ...services.normalized_relations import is_exam_pool_library, set_exam_library_pool
 from ...services.sanitization import sanitize_question_payload
 from ...core.i18n import translate as _t
@@ -271,7 +272,7 @@ def create_pool(
         resource_type="question_pool",
         resource_id=str(pool.id),
         detail=f"Created question pool: {pool.name}",
-        ip_address=getattr(getattr(request, "client", None), "host", None),
+        ip_address=get_request_ip(request),
     )
     return _serialize_pool(pool, db)
 
@@ -319,7 +320,7 @@ def update_pool(
         resource_type="question_pool",
         resource_id=str(pool.id),
         detail=f"Updated question pool: {pool.name}",
-        ip_address=getattr(getattr(request, "client", None), "host", None),
+        ip_address=get_request_ip(request),
     )
     return _serialize_pool(pool, db)
 
@@ -546,6 +547,6 @@ def delete_pool(
         resource_type="question_pool",
         resource_id=pool_pk_str,
         detail=f"Deleted question pool: {pool_name}",
-        ip_address=getattr(getattr(request, "client", None), "host", None),
+        ip_address=get_request_ip(request),
     )
     return Message(detail=_t("deleted"))

@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta, timezone
 import inspect
 import json
+import logging
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 import base64
 from pathlib import Path
@@ -17,6 +18,7 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, load_only
+from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
 from ...models import (
     Attempt,
@@ -56,9 +58,19 @@ from ...schemas import (
 )
 from ...api.deps import ensure_exam_owner, ensure_permission, get_current_user, get_db_dep, require_permission, require_role, parse_uuid_param, normalize_utc_datetime
 from ...detection.face_verification import compute_face_signature
+from ...detection.haar_cascade import load_frontal_face_cascade
+from ...services.attempt_lifecycle import (
+    CloseOutcome,
+    CloseResult,
+    NON_VIOLATION_EVENT_TYPES,
+    attempt_is_overdue,
+    close_attempt_if_overdue,
+    close_overdue_attempts_for,
+)
 from ...services.crypto_utils import encrypt_bytes
 from ...services.notifications import notify_user
 from ...services.pdf_fonts import draw_centred_shaped, draw_wrapped_centred_shaped
+from ...services.schedule_service import _actor_can_link_user
 from ...services.supabase_storage import upload_bytes as upload_bytes_to_supabase
 from ...modules.tests.proctoring_requirements import get_proctoring_requirements
 from ...utils.response_cache import TimedSingleFlightCache
@@ -67,6 +79,7 @@ from ...utils.pagination import MAX_PAGE_SIZE, build_page_response, clamp_sort_f
 
 router = APIRouter()
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 CERTIFICATE_REVIEW_APPROVED = "CERTIFICATE_REVIEW_APPROVED"
 CERTIFICATE_REVIEW_REJECTED = "CERTIFICATE_REVIEW_REJECTED"
@@ -164,7 +177,10 @@ def _violation_counts_by_attempt(db: Session, attempt_ids: list) -> dict[str, di
             func.sum(case((ProctoringEvent.severity == SeverityEnum.HIGH, 1), else_=0)).label("high_violations"),
             func.sum(case((ProctoringEvent.severity == SeverityEnum.MEDIUM, 1), else_=0)).label("med_violations"),
         )
-        .where(ProctoringEvent.attempt_id.in_(attempt_ids))
+        .where(
+            ProctoringEvent.attempt_id.in_(attempt_ids),
+            ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES),
+        )
         .group_by(ProctoringEvent.attempt_id)
     ).all()
 
@@ -218,7 +234,9 @@ def _has_negative_proctoring_signal(attempt: Attempt, db: Session) -> bool:
         .select_from(ProctoringEvent)
         .where(
             ProctoringEvent.attempt_id == attempt.id,
-            ProctoringEvent.event_type.notin_([CERTIFICATE_REVIEW_APPROVED, CERTIFICATE_REVIEW_REJECTED]),
+            ProctoringEvent.event_type.not_in(
+                [CERTIFICATE_REVIEW_APPROVED, CERTIFICATE_REVIEW_REJECTED, *NON_VIOLATION_EVENT_TYPES]
+            ),
             ProctoringEvent.severity.in_([SeverityEnum.HIGH, SeverityEnum.MEDIUM]),
         )
     )
@@ -232,7 +250,9 @@ def _attempt_ids_with_negative_proctoring_signal(db: Session, attempt_ids: list)
         select(ProctoringEvent.attempt_id)
         .where(
             ProctoringEvent.attempt_id.in_(attempt_ids),
-            ProctoringEvent.event_type.notin_([CERTIFICATE_REVIEW_APPROVED, CERTIFICATE_REVIEW_REJECTED]),
+            ProctoringEvent.event_type.not_in(
+                [CERTIFICATE_REVIEW_APPROVED, CERTIFICATE_REVIEW_REJECTED, *NON_VIOLATION_EVENT_TYPES]
+            ),
             ProctoringEvent.severity.in_([SeverityEnum.HIGH, SeverityEnum.MEDIUM]),
         )
         .distinct()
@@ -276,6 +296,15 @@ def _certificate_decision(
             "review_status": None,
             "reviewed_at": None,
             "block_reason": "Awaiting answer review",
+        }
+
+    if attempt.score is None:
+        return {
+            "eligible": False,
+            "issue_rule": issue_rule,
+            "review_status": None,
+            "reviewed_at": None,
+            "block_reason": "Awaiting score",
         }
 
     if exam.passing_score is not None and attempt.score is not None and attempt.score < exam.passing_score:
@@ -371,6 +400,11 @@ def _certificate_decisions_by_attempt(
 
         if attempt.id in pending_manual_review_ids:
             result["block_reason"] = "Awaiting answer review"
+            results[attempt.id] = result
+            continue
+
+        if attempt.score is None:
+            result["block_reason"] = "Awaiting score"
             results[attempt.id] = result
             continue
 
@@ -692,6 +726,29 @@ def _ensure_attempt_access(db: Session, attempt: Attempt, current: User):
     ensure_permission(db, current, "View Attempt Analysis")
     exam = attempt.exam or db.get(Exam, attempt.exam_id)
     ensure_exam_owner(exam, current, detail=_t("not_allowed"), status_code=status.HTTP_403_FORBIDDEN)
+
+
+def _close_attempt_if_overdue_best_effort(db: Session, attempt: Attempt, *, source: str) -> CloseResult | None:
+    """Lazy expiry on read paths: never fails the request; the sweeper retries within a minute."""
+    attempt_id = attempt.id
+    try:
+        return close_attempt_if_overdue(db, attempt, source=source)
+    except Exception:
+        db.rollback()
+        logger.warning("Could not close overdue attempt %s (source=%s)", attempt_id, source, exc_info=True)
+        return None
+
+
+def _close_overdue_attempts_best_effort(db: Session, exam: Exam, current: User, *, source: str) -> None:
+    """Close this user's overdue attempts on this exam before resolve/create apply the attempt rules."""
+    exam_id, user_id = exam.id, current.id   # read before a rollback can expire the ORM objects
+    try:
+        close_overdue_attempts_for(db, exam_id=exam_id, user_id=user_id, source=source)
+    except Exception:
+        db.rollback()
+        logger.warning(
+            "Could not close overdue attempts for exam %s user %s (source=%s)", exam_id, user_id, source, exc_info=True
+        )
 
 
 def _evaluate_answer(question: Question, submitted_answer):
@@ -1055,8 +1112,12 @@ def _calculate_attempt_review_progress(attempt: Attempt, db: Session) -> dict:
 
 
 def _face_present(image_bytes: bytes) -> bool:
-    np_arr = np.frombuffer(image_bytes, np.uint8)
-    frame = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+    if not image_bytes:
+        return False
+    try:
+        frame = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return False
     if frame is None:
         return False
     mp = _get_mediapipe()
@@ -1070,14 +1131,13 @@ def _face_present(image_bytes: bytes) -> bool:
             pass
     # Fallback when mediapipe is unavailable (e.g. lightweight CI/dev environments).
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    classifier = cv2.CascadeClassifier(cascade_path)
-    if classifier.empty():
-        return bool(settings.PRECHECK_ALLOW_TEST_BYPASS)
+    classifier = load_frontal_face_cascade().classifier
+    if classifier is None:
+        return settings.precheck_test_bypass_enabled
     try:
         faces = classifier.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(40, 40))
     except Exception:
-        return bool(settings.PRECHECK_ALLOW_TEST_BYPASS)
+        return settings.precheck_test_bypass_enabled
     return len(faces) > 0
 
 
@@ -1087,6 +1147,7 @@ def _runtime_settings(exam: Exam | None) -> dict:
 
 def _create_attempt_record(db: Session, exam: Exam, current: User) -> Attempt:
     _enforce_attempt_access(db, exam, current)
+    _close_overdue_attempts_best_effort(db, exam, current, source="create")
     if current.role == RoleEnum.LEARNER:
         existing_attempts = db.scalars(
             select(Attempt)
@@ -1180,6 +1241,7 @@ def resolve_attempt(
     if not exam:
         raise HTTPException(status_code=404, detail=_t("test_not_found"))
     _enforce_attempt_access(db, exam, current)
+    _close_overdue_attempts_best_effort(db, exam, current, source="resolve")
     reusable = db.scalars(
         select(Attempt)
         .where(
@@ -1276,6 +1338,10 @@ def list_attempts(
         query = (
             base_query
             .options(
+                # Every Attempt column read by _build_attempt_read() must be listed here: a column
+                # left out is lazy-loaded with one SELECT per row (N+1, see
+                # tests/test_attempt_list_queries.py). face_signature / base_head_pose / id_verified
+                # stay deferred on purpose (not serialized; face_signature is a large JSON blob).
                 load_only(
                     Attempt.id,
                     Attempt.exam_id,
@@ -1286,6 +1352,12 @@ def list_attempts(
                     Attempt.started_at,
                     Attempt.submitted_at,
                     Attempt.identity_verified,
+                    Attempt.precheck_passed_at,
+                    Attempt.lighting_score,
+                    Attempt.id_text,
+                    Attempt.sections_finished,
+                    Attempt.selfie_path,
+                    Attempt.id_doc_path,
                     Attempt.created_at,
                     Attempt.updated_at,
                 ),
@@ -1351,6 +1423,9 @@ def get_attempt(
     if not attempt:
         raise HTTPException(status_code=404, detail=_t("attempt_not_found"))
     _ensure_attempt_access(db, attempt, current)
+    closed = _close_attempt_if_overdue_best_effort(db, attempt, source="get")
+    if closed is not None and closed.outcome in (CloseOutcome.REMOVED, CloseOutcome.GONE):
+        raise HTTPException(status_code=404, detail=_t("attempt_not_found"))
     violation_counts = _violation_counts_by_attempt(db, [attempt.id]).get(str(attempt.id), {})
     return _build_attempt_read(
         attempt,
@@ -1407,12 +1482,9 @@ def submit_answer(
     exam_requirements = get_proctoring_requirements(proctoring_payload)
     if exam_requirements["identity_required"] and not (attempt.id_verified or attempt.identity_verified):
         raise HTTPException(status_code=403, detail=_t("identity_verification_required"))
-    # Server-side time limit enforcement
-    time_limit = getattr(attempt.exam, "time_limit", None) if attempt.exam else None
-    if time_limit and attempt.started_at:
-        deadline = attempt.started_at + timedelta(minutes=time_limit)
-        if datetime.now(timezone.utc) > deadline + timedelta(seconds=30):
-            raise HTTPException(status_code=409, detail=_t("time_limit_exceeded"))
+    # Server-side time limit enforcement (shared deadline + grace; untimed tests close after 24 h). Never finalizes.
+    if attempt_is_overdue(attempt, datetime.now(timezone.utc)):
+        raise HTTPException(status_code=409, detail=_t("time_limit_exceeded"))
     # Verify the question belongs to this attempt's exam
     question = db.get(Question, body.question_id)
     if not question or question.exam_id != attempt.exam_id:
@@ -1522,12 +1594,16 @@ def submit_attempt(
         raise HTTPException(status_code=400, detail=_t("cannot_submit_current_state"))
     if _attempt_is_paused(db, attempt_pk):
         raise HTTPException(status_code=409, detail=_t("attempt_is_paused"))
-    # Server-side time limit enforcement (same as submit_answer, with 30s grace)
-    time_limit = getattr(attempt.exam, "time_limit", None) if attempt.exam else None
-    if time_limit and attempt.started_at:
-        deadline = attempt.started_at + timedelta(minutes=time_limit)
-        if datetime.now(timezone.utc) > deadline + timedelta(seconds=30):
-            raise HTTPException(status_code=409, detail=_t("time_limit_exceeded"))
+    # Late submit (past the deadline + grace): close at the deadline, scoring only the answers saved in time.
+    # Runs before the identity gate so an overdue attempt always closes. Errors are not swallowed here.
+    closed = close_attempt_if_overdue(db, attempt, source="submit", lock="held")   # row locked above
+    if closed.outcome is CloseOutcome.REMOVED:
+        raise HTTPException(status_code=404, detail=_t("attempt_not_found"))
+    if closed.outcome is CloseOutcome.FINALIZED:
+        db.refresh(attempt)
+        if attempt.score is not None and not closed.pending_manual_review:
+            _notify_attempt_result(db, attempt, result_kind="scored")
+        return _build_attempt_read(attempt, db=db, pending_manual_review=closed.pending_manual_review)
     proctoring_payload = exam_proctoring(attempt.exam) if attempt.exam else None
     exam_requirements = get_proctoring_requirements(proctoring_payload)
     exam_requires_verification = exam_requirements["identity_required"]
@@ -1729,6 +1805,7 @@ async def verify_identity(
     photo_base64: str = Body(..., embed=True, description="Base64 data URL or raw base64 of the captured ID photo."),
     db: Session = Depends(get_db_dep),
     current=Depends(get_current_user),
+    request: Request = None,  # injected by FastAPI (Accept-Language for _t); None when tests call the handler
 ):
     """Mark attempt as identity verified and persist the captured photo."""
     attempt_pk = parse_uuid_param(attempt_id, detail=_t("attempt_not_found"))
@@ -1738,6 +1815,12 @@ async def verify_identity(
 
     if current.role == RoleEnum.LEARNER:
         if attempt.user_id != current.id:
+            raise HTTPException(status_code=403, detail=_t("not_allowed"))
+        if not settings.precheck_test_bypass_enabled:
+            # One photo, no ID document, no comparison: a staff override, not a learner path.
+            # Learners verify through POST /api/precheck/{id}; they may use this endpoint only
+            # as the E2E/test hook that exists while PRECHECK_ALLOW_TEST_BYPASS is on.
+            logger.warning("Learner %s tried single-photo self-verification on attempt %s", current.id, attempt_pk)
             raise HTTPException(status_code=403, detail=_t("not_allowed"))
     else:
         exam = attempt.exam or db.get(Exam, attempt.exam_id)
@@ -1760,14 +1843,20 @@ async def verify_identity(
     # Only mark as verified if a face signature could be computed.
     # This endpoint captures a single photo — it does NOT compare faces.
     # Full identity verification (selfie vs ID) goes through /precheck.
-    verified = signature is not None or bool(settings.PRECHECK_ALLOW_TEST_BYPASS)
+    verified = signature is not None or settings.precheck_test_bypass_enabled
     attempt.identity_verified = verified
     attempt.id_verified = verified
     attempt.precheck_passed_at = datetime.now(timezone.utc) if verified else None
     attempt.face_signature = signature
     attempt.updated_at = datetime.now(timezone.utc)
     db.add(attempt)
-    db.commit()
+    try:
+        db.commit()
+    except (StaleDataError, ObjectDeletedError):
+        # The attempt was removed (timeout sweeper or another tab) while the photo was processed.
+        db.rollback()
+        logger.info("Identity verification for attempt %s discarded: the attempt was removed meanwhile", attempt_pk)
+        raise HTTPException(status_code=409, detail=_t("attempt_no_longer_active", request))
     db.refresh(attempt)
     return _build_attempt_read(attempt, db=db)
 
@@ -1964,8 +2053,12 @@ def import_attempts(
         user = db.scalar(
             select(User).where((User.user_id == uid) | (User.email == uid))
         )
-        exam = db.scalar(select(Exam).where(Exam.title == test_title)) if test_title else None
-        if not user or not exam:
+        exam = (
+            db.scalar(select(Exam).where(Exam.title == test_title, Exam.created_by_id == current.id))
+            if test_title
+            else None
+        )
+        if not user or not exam or not _actor_can_link_user(db, current, user):
             continue
         ensure_exam_owner(exam, current, detail=_t("not_allowed"), status_code=status.HTTP_403_FORBIDDEN)
         attempt = Attempt(

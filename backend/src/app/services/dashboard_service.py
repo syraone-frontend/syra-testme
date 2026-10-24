@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, case, func, or_, select, true
+from sqlalchemy import and_, case, func, select, true
 from sqlalchemy.orm import Session, joinedload, load_only
 
 from ..api.deps import ensure_permission
@@ -18,6 +18,7 @@ from ..models import (
     SeverityEnum,
     User,
 )
+from ..modules.users.service import visible_users_clause
 from ..schemas import (
     DashboardFlaggedAttemptRead,
     DashboardRead,
@@ -25,6 +26,7 @@ from ..schemas import (
     DashboardTopTestRead,
     ScheduleRead,
 )
+from .attempt_lifecycle import NON_VIOLATION_EVENT_TYPES, completed_attempt_clause
 
 PRIVILEGED_UPCOMING_PREVIEW_LIMIT = 8
 FLAGGED_ATTEMPTS_PREVIEW_LIMIT = 6
@@ -51,6 +53,7 @@ def _build_learner_dashboard(*, db: Session, current, now: datetime) -> Dashboar
             func.avg(Attempt.score),
             func.sum(case((Attempt.score.is_not(None), 1), else_=0)),
             func.sum(case((and_(Attempt.score.is_not(None), Attempt.score >= 60), 1), else_=0)),
+            func.sum(case((completed_attempt_clause(), 1), else_=0)),
         ).where(Attempt.user_id == current.id)
     ).one()
     total_attempts = int(attempts_metrics[0] or 0)
@@ -59,6 +62,7 @@ def _build_learner_dashboard(*, db: Session, current, now: datetime) -> Dashboar
     average_score = attempts_metrics[3]
     scored_attempts = int(attempts_metrics[4] or 0)
     passed_attempts = int(attempts_metrics[5] or 0)
+    completed_attempts = int(attempts_metrics[6] or 0)
 
     learner_visible_exam_ids = (
         select(Schedule.exam_id.label("exam_id"))
@@ -130,7 +134,7 @@ def _build_learner_dashboard(*, db: Session, current, now: datetime) -> Dashboar
         closed_tests=0,
         total_attempts=total_attempts,
         in_progress_attempts=in_progress,
-        completed_attempts=total_attempts - in_progress,
+        completed_attempts=completed_attempts,
         best_score=best_score,
         average_score=average_score,
         pass_rate=round((passed_attempts / scored_attempts) * 100, 1) if scored_attempts else 0,
@@ -150,6 +154,7 @@ def _build_privileged_dashboard(*, db: Session, current, now: datetime) -> Dashb
         select(
             func.count(Attempt.id).label("total_attempts"),
             func.sum(case((Attempt.status == AttemptStatus.IN_PROGRESS, 1), else_=0)).label("in_progress_attempts"),
+            func.sum(case((completed_attempt_clause(), 1), else_=0)).label("completed_attempts"),
             func.sum(case((Attempt.status == AttemptStatus.SUBMITTED, 1), else_=0)).label("submitted_attempts"),
             func.sum(case((Attempt.status == AttemptStatus.GRADED, 1), else_=0)).label("graded_attempts"),
             func.max(Attempt.score).label("best_score"),
@@ -183,6 +188,7 @@ def _build_privileged_dashboard(*, db: Session, current, now: datetime) -> Dashb
 
     total_attempts = int(attempts_row.total_attempts or 0)
     in_progress_attempts = int(attempts_row.in_progress_attempts or 0)
+    completed_attempts = int(attempts_row.completed_attempts or 0)
     submitted_attempts = int(attempts_row.submitted_attempts or 0)
     graded_attempts = int(attempts_row.graded_attempts or 0)
     scored_attempts = int(attempts_row.scored_attempts or 0)
@@ -199,14 +205,7 @@ def _build_privileged_dashboard(*, db: Session, current, now: datetime) -> Dashb
     role_distribution: list[DashboardSeriesPointRead] = []
 
     if current.role in {RoleEnum.ADMIN, RoleEnum.INSTRUCTOR}:
-        # Scope user counts to users who have attempted the admin's exams
-        own_exam_users = (
-            select(User.id)
-            .join(Attempt, Attempt.user_id == User.id)
-            .join(Exam, Attempt.exam_id == Exam.id)
-            .where(exam_scope)
-        ).correlate(None)
-        scoped_user_filter = or_(User.id == current.id, User.id.in_(own_exam_users))
+        scoped_user_filter = visible_users_clause(current)
         role_rows = db.execute(
             select(User.role, func.count(User.id))
             .where(scoped_user_filter)
@@ -290,7 +289,7 @@ def _build_privileged_dashboard(*, db: Session, current, now: datetime) -> Dashb
         closed_tests=closed_tests,
         total_attempts=total_attempts,
         in_progress_attempts=in_progress_attempts,
-        completed_attempts=total_attempts - in_progress_attempts,
+        completed_attempts=completed_attempts,
         best_score=attempts_row.best_score,
         average_score=attempts_row.average_score,
         pass_rate=round((passed_attempts / scored_attempts) * 100, 1) if scored_attempts else 0,
@@ -354,7 +353,7 @@ def _flagged_attempts_subquery(exam_scope):
         .select_from(ProctoringEvent)
         .join(Attempt, ProctoringEvent.attempt_id == Attempt.id)
         .join(Exam, Attempt.exam_id == Exam.id)
-        .where(exam_scope)
+        .where(exam_scope, ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES))
         .group_by(ProctoringEvent.attempt_id)
         .subquery()
     )

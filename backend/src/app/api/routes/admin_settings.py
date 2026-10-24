@@ -18,6 +18,7 @@ from ..deps import (
     get_current_user,
     invalidate_permission_rows_cache,
     load_permission_rows,
+    merge_with_default_permission_rows,
     normalize_feature,
     permission_defaults_enabled,
     permission_allowed,
@@ -27,6 +28,7 @@ router = APIRouter()
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MAINTENANCE_MODES = {"off", "read-only", "down"}
 PERMISSIONS_CONFIG_KEY = "permissions_config"
+SETTING_VALUE_MAX_LENGTH = 4096  # system_settings.value is String(4096)
 _maintenance_public_cache: TimedSingleFlightCache[dict[str, str]] = TimedSingleFlightCache(ttl_seconds=30.0)
 
 
@@ -66,7 +68,10 @@ def _normalize_permissions_config(raw_value: str | None) -> str:
         })
     canonical = canonicalize_permission_rows(normalized)
     _ensure_admin_permission_floor(canonical)
-    return json.dumps(canonical)
+    serialized = json.dumps(merge_with_default_permission_rows(canonical))
+    if len(serialized) > SETTING_VALUE_MAX_LENGTH:
+        raise HTTPException(status_code=400, detail=_t("permissions_config_too_large"))
+    return serialized
 
 
 def _role_permission_sets(raw_value: str | None) -> dict[str, set[str]]:
@@ -74,7 +79,7 @@ def _role_permission_sets(raw_value: str | None) -> dict[str, set[str]]:
         parsed = [] if not raw_value else json.loads(raw_value)
     except Exception:
         parsed = []
-    normalized = canonicalize_permission_rows(parsed)
+    normalized = merge_with_default_permission_rows(parsed)
     role_map = {
         RoleEnum.ADMIN.value: set(),
         RoleEnum.INSTRUCTOR.value: set(),
@@ -137,6 +142,23 @@ def _get_or_create_permissions_setting(db: Session):
     return setting
 
 
+def _permissions_setting_response(setting) -> SystemSettingRead:
+    """Detached copy of the permissions_config row with every default feature present.
+
+    Lets the Roles page show (and a Save write back) features the stored row predates.
+    An invalid or empty stored value is returned unchanged so the page keeps its
+    "invalid permissions" warning. The ORM row is never modified.
+    """
+    raw_value = setting.value
+    try:
+        parsed = json.loads(raw_value) if raw_value else None
+    except (TypeError, ValueError):
+        parsed = None
+    rows = canonicalize_permission_rows(parsed)
+    value = json.dumps(merge_with_default_permission_rows(rows)) if rows else raw_value
+    return SystemSettingRead(id=setting.id, key=setting.key, value=value, updated_at=setting.updated_at)
+
+
 def _normalize_integrations_config(raw_value: str | None) -> str:
     try:
         parsed = {} if not raw_value else json.loads(raw_value)
@@ -173,15 +195,18 @@ def list_settings(db: Session = Depends(get_db_dep), current=Depends(get_current
     if not can_system_settings and not can_manage_roles:
         raise HTTPException(status_code=403, detail=_t("insufficient_permissions"))
     if not can_system_settings:
-        return [_get_or_create_permissions_setting(db)]
-    return db.scalars(select(SystemSettings)).all()
+        return [_permissions_setting_response(_get_or_create_permissions_setting(db))]
+    return [
+        _permissions_setting_response(setting) if setting.key == PERMISSIONS_CONFIG_KEY else setting
+        for setting in db.scalars(select(SystemSettings)).all()
+    ]
 
 
 @router.get("/{key}", response_model=SystemSettingRead)
 def get_setting(key: str, db: Session = Depends(get_db_dep), current=Depends(get_current_user)):
     _ensure_setting_access(db, current, key)
     if key == PERMISSIONS_CONFIG_KEY:
-        return _get_or_create_permissions_setting(db)
+        return _permissions_setting_response(_get_or_create_permissions_setting(db))
     setting = db.scalar(select(SystemSettings).where(SystemSettings.key == key))
     if not setting:
         raise HTTPException(status_code=404, detail=_t("setting_not_found"))
@@ -250,11 +275,12 @@ def maintenance_public(db: Session = Depends(get_db_dep)):
     def _load_maintenance_payload() -> dict[str, str]:
         mode = db.scalar(select(SystemSettings).where(SystemSettings.key == "maintenance_mode"))
         banner = db.scalar(select(SystemSettings).where(SystemSettings.key == "maintenance_banner"))
-        if not mode and not permission_defaults_enabled():
-            raise HTTPException(status_code=503, detail=_t("maintenance_config_unavailable"))
+        # Same rule as main.MaintenanceModeMiddleware: no row (or a value it does not act
+        # on) means the system is not in maintenance.
+        mode_value = mode.value if mode else None
         return {
-            "mode": mode.value if mode else "off",
-            "banner": banner.value if banner else "",
+            "mode": mode_value if mode_value in MAINTENANCE_MODES else "off",
+            "banner": (banner.value if banner else None) or "",
         }
 
     return _maintenance_public_cache.get_or_compute("maintenance-public", _load_maintenance_payload)

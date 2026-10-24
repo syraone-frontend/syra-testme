@@ -49,6 +49,13 @@ from src.app.models import (
     User,
     UserGroup,
 )
+from src.app.ops.seed_guard import (
+    add_allow_remote_db_argument,
+    allow_remote_db_requested,
+    assert_safe_to_seed,
+    run_refusing_cleanly,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -68,7 +75,8 @@ def chunked(lst, size):
         yield lst[i : i + size]
 
 
-def seed(*, force: bool = False):
+def seed(*, force: bool = False, allow_remote_db: bool = False):
+    assert_safe_to_seed(engine.url, allow_remote_db=allow_remote_db)
     random.seed(42)
     run_tag = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
     now = datetime.now(timezone.utc)
@@ -427,9 +435,9 @@ def seed(*, force: bool = False):
             )
         db.add_all(audit_logs)
 
-        maintenance = db.query(SystemSettings).filter(SystemSettings.key == "maintenance").first()
-        if not maintenance:
-            db.add(SystemSettings(key="maintenance", value='{"mode":"off","banner":""}'))
+        maintenance_mode = db.query(SystemSettings).filter(SystemSettings.key == "maintenance_mode").first()
+        if not maintenance_mode:
+            db.add(SystemSettings(key="maintenance_mode", value="off"))
 
         db.commit()
 
@@ -468,5 +476,10 @@ if __name__ == "__main__":
         action="store_true",
         help="Append another seeded batch even when users already exist.",
     )
+    add_allow_remote_db_argument(parser)
     args = parser.parse_args()
-    seed(force=args.force or env_flag("SYRA_SEED_FORCE"))
+    run_refusing_cleanly(
+        seed,
+        force=args.force or env_flag("SYRA_SEED_FORCE"),
+        allow_remote_db=allow_remote_db_requested(args),
+    )

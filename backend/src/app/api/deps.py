@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, load_only
 
 from ..core.config import get_settings
+from ..core.environment import e2e_seed_allowed
 from ..core.security import token_issued_at, verify_token
 from ..db.session import get_db
 from ..core.i18n import translate as _t
@@ -135,7 +136,7 @@ def normalize_feature(feature: str | None) -> str:
 
 def permission_defaults_enabled() -> bool:
     settings = get_settings()
-    return bool(getattr(settings, "E2E_SEED_ENABLED", False) or os.getenv("PYTEST_CURRENT_TEST"))
+    return e2e_seed_allowed(settings) or bool(os.getenv("PYTEST_CURRENT_TEST"))
 
 
 def _permissions_config_unavailable() -> None:
@@ -160,6 +161,19 @@ def canonicalize_permission_rows(rows):
             "learner": existing["learner"] or row.get("learner") is True,
         }
     return list(merged.values())
+
+
+def merge_with_default_permission_rows(rows) -> list[dict]:
+    """Canonical rows plus the default row of every DEFAULT_PERMISSION_ROWS feature they lack.
+
+    A stored row always wins, including an explicit false. Stored order is kept and
+    missing defaults are appended in default order, so a feature added in a later
+    release (e.g. 'proctoring.admin', 2026-03-22) works on a config saved before it.
+    """
+    merged = canonicalize_permission_rows(rows)
+    present = {row["feature"] for row in merged}
+    merged.extend(dict(row) for row in DEFAULT_PERMISSION_ROWS if row["feature"] not in present)
+    return merged
 
 
 def load_permission_rows(db: Session):
@@ -198,6 +212,7 @@ def load_permission_rows(db: Session):
             _write_permission_rows_cache(cache_key, rows, now=now)
             return _clone_permission_rows(rows)
         _permissions_config_unavailable()
+    rows = merge_with_default_permission_rows(rows)
     _write_permission_rows_cache(cache_key, rows, now=now)
     return _clone_permission_rows(rows)
 

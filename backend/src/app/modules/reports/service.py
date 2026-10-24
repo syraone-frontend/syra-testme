@@ -23,6 +23,7 @@ from ...core.config import get_settings
 from ...core.security import create_report_access_token
 from ...models import Attempt, AttemptStatus, Exam, ExamStatus, ProctoringEvent, ReportSchedule, RoleEnum, SeverityEnum, SystemSettings, User
 from ...schemas import CustomReportExportRequest, CustomReportPreview
+from ...services.attempt_lifecycle import NON_VIOLATION_EVENT_TYPES
 from ...services.audit import write_audit_log
 from ...services.email import send_email
 from ...services.integrations import send_report_integration_event
@@ -49,6 +50,40 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 REPORT_TYPES = {"attempt-summary", "risk-alerts", "usage"}
 CRON_FIELD_RE = re.compile(r"^[\d*/,\-]+$")
 settings = get_settings()
+
+# Same English labels as the test wizard (AdminNewTestWizard QUESTION_TYPES).
+_TEST_TYPE_LABELS = {
+    "MCQ": "Single Choice",
+    "MULTI": "Multiple Choice",
+    "TEXT": "Essay",
+    "TRUEFALSE": "True / False",
+    "ORDERING": "Ordering",
+    "FILLINBLANK": "Fill in the Blanks",
+    "MATCHING": "Matching",
+}
+
+
+def _enum_text(value) -> str:
+    """Plain value of a str-Enum member (on Python 3.11 str()/f-strings render 'ExamType.MCQ')."""
+    return str(getattr(value, "value", value) or "").strip()
+
+
+def _humanize_code(value, default: str = "N/A") -> str:
+    raw = _enum_text(value)
+    return raw.replace("_", " ").title() if raw else default
+
+
+def _test_type_label(value) -> str:
+    raw = _enum_text(value).upper()
+    return _TEST_TYPE_LABELS.get(raw) or _humanize_code(raw)
+
+
+def _format_report_datetime(value) -> str:
+    if not value:
+        return "N/A"
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
 
 
 class ReportService:
@@ -145,7 +180,13 @@ class ReportService:
                 )
                 .select_from(Attempt)
                 .outerjoin(User, User.id == Attempt.user_id)
-                .outerjoin(ProctoringEvent, ProctoringEvent.attempt_id == Attempt.id)
+                .outerjoin(
+                    ProctoringEvent,
+                    and_(
+                        ProctoringEvent.attempt_id == Attempt.id,
+                        ProctoringEvent.event_type.not_in(NON_VIOLATION_EVENT_TYPES),
+                    ),
+                )
             )
             if actor_id:
                 proctoring_query = proctoring_query.join(Exam, Exam.id == Attempt.exam_id).where(Exam.created_by_id == actor_id)
@@ -243,6 +284,48 @@ class ReportService:
             f"test_{safe_title}_{ts}.csv",
         )
 
+    def _test_report_summary_rows(self, exam: Exam, attempts: list[Attempt]) -> list[list]:
+        total_attempts = len(attempts)
+        submitted = [attempt for attempt in attempts if attempt.submitted_at]
+        scored = [attempt.score for attempt in attempts if attempt.score is not None]
+        avg_score = round(sum(scored) / len(scored), 2) if scored else "N/A"
+        pass_rate = "N/A"
+        if submitted and exam.passing_score is not None:
+            passed = [attempt for attempt in submitted if (attempt.score or 0) >= exam.passing_score]
+            pass_rate = f"{round((len(passed) / len(submitted)) * 100, 1)}%"
+        category = getattr(exam, "category", None)
+        return [
+            ["Type", _test_type_label(exam.type), "Status", _humanize_code(self._test_status(exam))],
+            [
+                "Category",
+                getattr(category, "name", None) or "N/A",
+                "Time limit",
+                f"{exam.time_limit} min" if exam.time_limit else "No limit",
+            ],
+            ["Max attempts", exam.max_attempts if exam.max_attempts is not None else "N/A", "Total attempts", total_attempts],
+            ["Submitted", len(submitted), "Avg score / Pass rate", f"{avg_score} / {pass_rate}"],
+        ]
+
+    def _test_report_attempt_rows(self, attempt: Attempt, violations: list[ProctoringEvent]) -> list[list]:
+        high = sum(1 for event in violations if event.severity == SeverityEnum.HIGH)
+        med = sum(1 for event in violations if event.severity == SeverityEnum.MEDIUM)
+        low = sum(1 for event in violations if event.severity == SeverityEnum.LOW)
+        user = attempt.user
+        return [
+            ["User", user.name if user else ""],
+            ["User ID", user.user_id if user else ""],
+            ["Email", user.email if user else ""],
+            ["Status", _humanize_code(attempt.status)],
+            ["Score", attempt.score if attempt.score is not None else "N/A"],
+            ["Started", _format_report_datetime(attempt.started_at)],
+            ["Submitted", _format_report_datetime(attempt.submitted_at)],
+            ["Precheck passed", "Yes" if attempt.precheck_passed_at else "No"],
+            ["ID verified", "Yes" if attempt.id_verified else "No"],
+            ["Lighting score", round(attempt.lighting_score, 3) if attempt.lighting_score is not None else "N/A"],
+            ["Alerts (H/M/L)", f"{high}/{med}/{low}"],
+            ["Total events", len(violations)],
+        ]
+
     def generate_test_report_pdf(self, *, test_id: str, actor_id) -> StreamingResponse:
         self._require_actor(actor_id)
         _, exam = self._get_test_or_404(test_id, actor_id=actor_id)
@@ -255,21 +338,7 @@ class ReportService:
         story.append(Paragraph(f"<b>Test Report:</b> {shape_for_paragraph(str(exam.title or exam.id))}", styles["Title"]))
         story.append(Paragraph(f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}", styles["Normal"]))
 
-        total_attempts = len(attempts)
-        submitted = [attempt for attempt in attempts if attempt.submitted_at]
-        scored = [attempt.score for attempt in attempts if attempt.score is not None]
-        avg_score = round(sum(scored) / len(scored), 2) if scored else "N/A"
-        pass_rate = "N/A"
-        if submitted and exam.passing_score is not None:
-            passed = [attempt for attempt in submitted if (attempt.score or 0) >= exam.passing_score]
-            pass_rate = f"{round((len(passed) / len(submitted)) * 100, 1)}%" if submitted else "N/A"
-
-        summary_data = [
-            ["Type", exam.type, "Status", exam.status],
-            ["Category", getattr(exam, "category_id", ""), "Time limit", f"{exam.time_limit} min"],
-            ["Max attempts", getattr(exam, "max_attempts", ""), "Total attempts", total_attempts],
-            ["Submitted", len(submitted), "Avg score / Pass rate", f"{avg_score} / {pass_rate}"],
-        ]
+        summary_data = self._test_report_summary_rows(exam, attempts)
         summary_data, summary_arabic_cells = shape_table_data(summary_data)
         summary_table = Table(summary_data, hAlign="LEFT", colWidths=[80, 140, 90, 120])
         summary_table.setStyle(
@@ -297,25 +366,10 @@ class ReportService:
                     .where(ProctoringEvent.attempt_id == attempt.id)
                     .order_by(ProctoringEvent.occurred_at)
                 ).all()
-                high = sum(1 for event in events if event.severity == SeverityEnum.HIGH)
-                med = sum(1 for event in events if event.severity == SeverityEnum.MEDIUM)
-                low = sum(1 for event in events if event.severity == SeverityEnum.LOW)
+                violations = [event for event in events if event.event_type not in NON_VIOLATION_EVENT_TYPES]
 
                 story.append(Paragraph(f"Attempt {str(attempt.id)}", styles["Heading3"]))
-                info_rows = [
-                    ["User", attempt.user.name if attempt.user else ""],
-                    ["User ID", attempt.user.user_id if attempt.user else ""],
-                    ["Email", attempt.user.email if attempt.user else ""],
-                    ["Status", attempt.status],
-                    ["Score", attempt.score if attempt.score is not None else "N/A"],
-                    ["Started", attempt.started_at or "N/A"],
-                    ["Submitted", attempt.submitted_at or "N/A"],
-                    ["Precheck passed", "Yes" if attempt.precheck_passed_at else "No"],
-                    ["ID verified", "Yes" if attempt.id_verified else "No"],
-                    ["Lighting score", round(attempt.lighting_score, 3) if attempt.lighting_score is not None else "N/A"],
-                    ["Alerts (H/M/L)", f"{high}/{med}/{low}"],
-                    ["Total events", len(events)],
-                ]
+                info_rows = self._test_report_attempt_rows(attempt, violations)
                 info_rows, info_arabic_cells = shape_table_data(info_rows)
                 info_table = Table(info_rows, hAlign="LEFT", colWidths=[120, 360])
                 info_table.setStyle(
@@ -338,7 +392,7 @@ class ReportService:
                     event_data = [["Time", "Event", "Severity", "Detail"]]
                     for event in events:
                         ts = event.occurred_at.strftime("%Y-%m-%d %H:%M:%S") if event.occurred_at else ""
-                        event_data.append([ts, event.event_type, event.severity.value, event.detail or ""])
+                        event_data.append([ts, _humanize_code(event.event_type, "Unknown"), _enum_text(event.severity) or "N/A", event.detail or ""])
                     event_data, event_arabic_cells = shape_table_data(event_data)
                     event_table = Table(event_data, hAlign="LEFT", colWidths=[110, 110, 70, 230])
                     event_table.setStyle(
@@ -436,8 +490,8 @@ class ReportService:
         schedule = self.get_report_schedule(schedule_id, actor_id=actor_id)
         artifact = await self._run_report_schedule(schedule)
         report_url = artifact["report_url"]
-        subscribers = self._load_subscribers()
-        recipients = list({*(schedule.recipients or []), *subscribers})
+        # Recipients only: the global subscribers list is shared by every admin and must not receive one owner's report.
+        recipients = list(dict.fromkeys(schedule.recipients or []))
         send_status = "no recipients"
         if recipients:
             results = [
@@ -630,9 +684,10 @@ class ReportService:
         rows = []
         for attempt in attempts:
             events = getattr(attempt, "_report_events", []) or []
-            high = sum(1 for event in events if event.severity == SeverityEnum.HIGH)
-            med = sum(1 for event in events if event.severity == SeverityEnum.MEDIUM)
-            low = sum(1 for event in events if event.severity == SeverityEnum.LOW)
+            violations = [event for event in events if event.event_type not in NON_VIOLATION_EVENT_TYPES]
+            high = sum(1 for event in violations if event.severity == SeverityEnum.HIGH)
+            med = sum(1 for event in violations if event.severity == SeverityEnum.MEDIUM)
+            low = sum(1 for event in violations if event.severity == SeverityEnum.LOW)
             timeline = " | ".join(
                 f"{(event.occurred_at or datetime.now(timezone.utc)).strftime('%H:%M:%S')} {event.event_type} ({event.severity.value}) - {event.detail or ''}"
                 for event in events
@@ -654,7 +709,7 @@ class ReportService:
                     "High Alerts": high,
                     "Medium Alerts": med,
                     "Low Alerts": low,
-                    "Total Events": len(events),
+                    "Total Events": len(violations),
                     "Timeline": timeline,
                 }
             )
@@ -793,7 +848,7 @@ class ReportService:
     def _render_risk_alerts_report(self, attempts: list[Attempt]) -> str:
         rows = []
         for attempt in attempts:
-            events = attempt.events or []
+            events = [event for event in (attempt.events or []) if event.event_type not in NON_VIOLATION_EVENT_TYPES]
             high = len([event for event in events if str(event.severity) == "SeverityEnum.HIGH" or getattr(event.severity, "value", "") == "HIGH"])
             medium = len([event for event in events if str(event.severity) == "SeverityEnum.MEDIUM" or getattr(event.severity, "value", "") == "MEDIUM"])
             rows.append(
@@ -881,16 +936,23 @@ class ReportService:
         return next_time <= current_time
 
     async def _run_report_schedule(self, schedule: ReportSchedule) -> dict[str, str]:
-        attempts = self.repository.scalars(
-            select(Attempt)
-            .options(
-                joinedload(Attempt.exam),
-                joinedload(Attempt.user),
-                selectinload(Attempt.events),
-            )
-            .order_by(Attempt.created_at.desc())
-            .limit(50)
-        ).all()
+        # Scope to the schedule owner's exams. A schedule without an owner (deleted user) renders no
+        # attempts: `created_by_id == None` would compile to IS NULL and match every orphaned exam.
+        if schedule.created_by_id is None:
+            attempts = []
+        else:
+            owner_exam_ids = select(Exam.id).where(Exam.created_by_id == schedule.created_by_id)
+            attempts = self.repository.scalars(
+                select(Attempt)
+                .where(Attempt.exam_id.in_(owner_exam_ids))
+                .options(
+                    joinedload(Attempt.exam),
+                    joinedload(Attempt.user),
+                    selectinload(Attempt.events),
+                )
+                .order_by(Attempt.created_at.desc())
+                .limit(50)
+            ).all()
         renderers = {
             "attempt-summary": self._render_attempts_report,
             "risk-alerts": self._render_risk_alerts_report,

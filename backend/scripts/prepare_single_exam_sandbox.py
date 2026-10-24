@@ -9,6 +9,7 @@ This script is intentionally opinionated for local/dev use:
 
 from __future__ import annotations
 
+import argparse
 import logging
 import os
 import sys
@@ -39,6 +40,12 @@ from src.app.models import (
     RoleEnum,
     Schedule,
     User,
+)
+from src.app.ops.seed_guard import (
+    add_allow_remote_db_argument,
+    allow_remote_db_requested,
+    assert_safe_to_seed,
+    run_refusing_cleanly,
 )
 from src.app.services.normalized_relations import (
     DEFAULT_PROCTORING,
@@ -301,7 +308,8 @@ def ensure_schedule(db: Session, *, exam: Exam, learner: User, now: datetime) ->
     schedule.notes = "Single-exam sandbox learner assignment"
 
 
-def prepare() -> None:
+def prepare(*, allow_remote_db: bool = False) -> None:
+    assert_safe_to_seed(engine.url, allow_remote_db=allow_remote_db)
     Base.metadata.create_all(bind=engine)
     now = datetime.now(timezone.utc)
     db: Session = SessionLocal()
@@ -412,4 +420,7 @@ def prepare() -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
-    prepare()
+    parser = argparse.ArgumentParser(description="Prepare a single full-proctoring sandbox exam (local use only).")
+    add_allow_remote_db_argument(parser)
+    args = parser.parse_args()
+    run_refusing_cleanly(prepare, allow_remote_db=allow_remote_db_requested(args))

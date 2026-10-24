@@ -1,4 +1,5 @@
 """Seed demo data for SYRA LMS."""
+import argparse
 import logging
 import sys
 import os
@@ -13,6 +14,12 @@ from src.app.core.security import hash_password
 from src.app.db.session import SessionLocal
 from src.app.db.base import Base
 from src.app.db.session import engine
+from src.app.ops.seed_guard import (
+    add_allow_remote_db_argument,
+    allow_remote_db_requested,
+    assert_safe_to_seed,
+    run_refusing_cleanly,
+)
 from src.app.models import (
     User, RoleEnum, Course, Node, Exam, ExamType, ExamStatus, CourseStatus,
     Question, Category, CategoryType, GradingScale, QuestionPool, Schedule,
@@ -22,7 +29,8 @@ from src.app.models import (
 logger = logging.getLogger(__name__)
 
 
-def seed():
+def seed(*, allow_remote_db: bool = False):
+    assert_safe_to_seed(engine.url, allow_remote_db=allow_remote_db)
     # Create tables if they don't exist
     Base.metadata.create_all(bind=engine)
 
@@ -191,4 +199,7 @@ def seed():
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
-    seed()
+    parser = argparse.ArgumentParser(description="Seed demo data for the SYRA LMS stack.")
+    add_allow_remote_db_argument(parser)
+    args = parser.parse_args()
+    run_refusing_cleanly(seed, allow_remote_db=allow_remote_db_requested(args))

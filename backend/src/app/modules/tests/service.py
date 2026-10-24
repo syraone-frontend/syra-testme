@@ -55,6 +55,8 @@ class ServiceActor:
 
 
 class TestServiceError(Exception):
+    __test__ = False  # not a pytest test class, despite the Test* name
+
     def __init__(self, *, code: str, message: str, status_code: int, details: dict | None = None):
         super().__init__(message)
         self.code = code
@@ -63,7 +65,11 @@ class TestServiceError(Exception):
         self.details = details or {}
 
     def to_response(self) -> dict:
+        # `detail` is the FastAPI-wide error key the SPA reads (services/api.js interceptor,
+        # readRequestError, formatApiErrorMessage, readBlobErrorMessage). `error` stays for API
+        # clients and tests that read error.code / error.message.
         return {
+            "detail": self.message,
             "error": {
                 "code": self.code,
                 "message": self.message,
@@ -144,24 +150,30 @@ class TestService:
             created_at=now,
             updated_at=now,
         )
-        self.repository.create_test(
-            exam=exam,
-            runtime_settings=runtime_settings,
-            proctoring_config=normalize_proctoring_config(body.proctoring_config or {}),
-            certificate=body.certificate,
-        )
-        mutate_exam_admin_meta(
-            exam,
-            code=body.code.strip() if body.code else None,
-            randomize_questions=True if body.randomize_questions is None else body.randomize_questions,
-            report_displayed=(body.report_displayed or ReportDisplayed.IMMEDIATELY_AFTER_GRADING).value,
-            report_content=(body.report_content or ReportContent.SCORE_AND_DETAILS).value,
-            ui_config=body.ui_config or deepcopy(DEFAULT_UI_CONFIG),
-            settings=body.settings.model_dump() if body.settings else None,
-            published_at=None,
-            archived_at=None,
-        )
-        self.repository.commit()
+        try:
+            self.repository.create_test(
+                exam=exam,
+                runtime_settings=runtime_settings,
+                proctoring_config=normalize_proctoring_config(body.proctoring_config or {}),
+                certificate=body.certificate,
+            )
+            mutate_exam_admin_meta(
+                exam,
+                code=body.code.strip() if body.code else None,
+                randomize_questions=True if body.randomize_questions is None else body.randomize_questions,
+                report_displayed=(body.report_displayed or ReportDisplayed.IMMEDIATELY_AFTER_GRADING).value,
+                report_content=(body.report_content or ReportContent.SCORE_AND_DETAILS).value,
+                ui_config=body.ui_config or deepcopy(DEFAULT_UI_CONFIG),
+                settings=body.settings.model_dump() if body.settings else None,
+                published_at=None,
+                archived_at=None,
+            )
+            self.repository.commit()
+        except IntegrityError as exc:
+            self.repository.rollback()
+            if self._is_node_title_conflict(exc):
+                self._raise_node_title_conflict()
+            raise
         self.repository.refresh(exam)
         self._invalidate_test_list_cache()
         self._write_audit_log(
@@ -211,7 +223,7 @@ class TestService:
         if "type" in payload:
             exam.type = ExamType(payload["type"])
         if "node_id" in payload:
-            exam.node_id = self._ensure_node(actor, payload["node_id"]).id
+            exam.node_id = self._ensure_node(actor, payload["node_id"], current_node_id=exam.node_id).id
         if "category_id" in payload:
             exam.category_id = payload["category_id"]
         if "grading_scale_id" in payload:
@@ -314,6 +326,8 @@ class TestService:
                 return self._serialize_detail(exam)
             except IntegrityError as exc:
                 self.repository.rollback()
+                if self._is_node_title_conflict(exc):
+                    self._raise_node_title_conflict()
                 if attempt >= 1 or not self._is_retryable_test_update_conflict(exc):
                     raise
                 logger.warning(
@@ -345,7 +359,7 @@ class TestService:
         if "type" in payload:
             exam.type = ExamType(payload["type"])
         if "node_id" in payload:
-            exam.node_id = self._ensure_node(actor, payload["node_id"]).id
+            exam.node_id = self._ensure_node(actor, payload["node_id"], current_node_id=exam.node_id).id
         if "category_id" in payload:
             exam.category_id = payload["category_id"]
         if "grading_scale_id" in payload:
@@ -403,6 +417,12 @@ class TestService:
             mutate_exam_admin_meta(exam, **admin_updates)
 
         exam.updated_at = datetime.now(timezone.utc)
+
+    def _is_node_title_conflict(self, exc: IntegrityError) -> bool:
+        return "uq_exam_node_title" in str(getattr(exc, "orig", None) or exc)
+
+    def _raise_node_title_conflict(self) -> None:
+        self._raise("CONFLICT", "A test with this name already exists in this module", status_code=409)
 
     def _is_retryable_test_update_conflict(self, exc: IntegrityError) -> bool:
         detail = " ".join(
@@ -470,10 +490,16 @@ class TestService:
         request_ip: str | None,
     ) -> TestResponseDTO:
         exam = self._get_test_for_write_or_raise(test_id, actor=actor)
-        duplicate = self.repository.duplicate_test(exam, actor.id)
-        mutate_exam_admin_meta(duplicate, code=None, published_at=None, archived_at=None)
-        duplicate.updated_at = duplicate.created_at
-        self.repository.commit()
+        try:
+            duplicate = self.repository.duplicate_test(exam, actor.id)
+            mutate_exam_admin_meta(duplicate, code=None, published_at=None, archived_at=None)
+            duplicate.updated_at = duplicate.created_at
+            self.repository.commit()
+        except IntegrityError as exc:
+            self.repository.rollback()
+            if self._is_node_title_conflict(exc):
+                self._raise_node_title_conflict()
+            raise
         self.repository.refresh(duplicate)
         self._invalidate_test_list_cache()
         self._write_audit_log(
@@ -618,16 +644,14 @@ class TestService:
             return
         self._raise("NOT_FOUND", "Test not found", status_code=404)
 
-    def _ensure_node(self, actor: ServiceActor, node_id: uuid.UUID | None):
+    def _ensure_node(self, actor: ServiceActor, node_id: uuid.UUID | None, *, current_node_id: uuid.UUID | None = None):
         actor_proxy = type(
             "Actor",
             (),
             {"id": actor.id, "role": actor.role or RoleEnum.ADMIN},
         )()
-        try:
-            return self.repository.ensure_node(actor_proxy, node_id)
-        except LookupError:
-            self._raise("NOT_FOUND", "Node not found", status_code=404)
+        # A missing or foreign node raises TestServiceError NOT_FOUND "Node not found" (services/owner_nodes.py).
+        return self.repository.ensure_node(actor_proxy, node_id, current_node_id=current_node_id)
 
     def _generate_code(self) -> str:
         alphabet = string.ascii_uppercase + string.digits

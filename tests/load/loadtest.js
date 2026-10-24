@@ -10,6 +10,9 @@ const frontendLoad   = new Trend('frontend_load', true);
 const reqCount       = new Counter('total_requests');
 
 // ─── Configuration ───
+// Login is rate limited per client IP (RATE_LIMIT_LOGIN, default "120/minute") and every VU shares this machine's IP,
+// so each VU logs in once and reuses its token (see getToken). A load run against a non-prod stack with many VUs or
+// frequent 401s may still need a higher RATE_LIMIT_LOGIN on that stack.
 const BASE_URL   = __ENV.BASE_URL   || 'https://testme.zedny.ai';
 const API_URL    = `${BASE_URL}/api`;
 const USERS = [
@@ -130,7 +133,15 @@ function login() {
   return JSON.parse(res.body).access_token;
 }
 
-function apiGet(token, path, tag) {
+// One token per VU: module-level state is per VU in k6, so this caches the token across iterations.
+let cachedToken = null;
+
+function getToken() {
+  if (!cachedToken) cachedToken = login();
+  return cachedToken;
+}
+
+function timedGet(token, path, tag) {
   const start = Date.now();
   const res   = http.get(`${API_URL}${path}`, {
     headers: authHeaders(token), timeout: '10s',
@@ -138,6 +149,17 @@ function apiGet(token, path, tag) {
   });
   apiDuration.add(Date.now() - start);
   reqCount.add(1);
+  return res;
+}
+
+function apiGet(path, tag) {
+  let res = timedGet(getToken(), path, tag);
+  if (res.status === 401) {
+    // The cached token expired: log in again once and retry with the new token.
+    cachedToken = null;
+    const fresh = getToken();
+    if (fresh) res = timedGet(fresh, path, tag);
+  }
 
   const ok = check(res, {
     [`${tag || path} status OK`]: (r) => r.status >= 200 && r.status < 400,
@@ -181,49 +203,48 @@ export default function () {
 
   // 3. Authenticated user journey
   group('Auth Flow', () => {
-    const token = login();
-    if (!token) { sleep(1); return; }
+    if (!getToken()) { sleep(1); return; }
 
     sleep(0.3);
 
     // Dashboard
-    apiGet(token, '/dashboard/', 'GET /api/dashboard');
+    apiGet('/dashboard/', 'GET /api/dashboard');
     sleep(0.3);
 
     // List exams
-    apiGet(token, '/exams/?page=1&page_size=10', 'GET /api/exams');
+    apiGet('/exams/?page=1&page_size=10', 'GET /api/exams');
     sleep(0.2);
 
     // List tests
-    apiGet(token, '/admin/tests/?page=1&page_size=10', 'GET /api/admin/tests');
+    apiGet('/admin/tests/?page=1&page_size=10', 'GET /api/admin/tests');
     sleep(0.2);
 
     // List users
-    apiGet(token, '/users/?page=1&page_size=10', 'GET /api/users');
+    apiGet('/users/?page=1&page_size=10', 'GET /api/users');
     sleep(0.2);
 
     // User profile
-    apiGet(token, '/auth/me', 'GET /api/auth/me');
+    apiGet('/auth/me', 'GET /api/auth/me');
     sleep(0.2);
 
     // List courses
-    apiGet(token, '/courses/', 'GET /api/courses');
+    apiGet('/courses/', 'GET /api/courses');
     sleep(0.2);
 
     // List notifications
-    apiGet(token, '/notifications/', 'GET /api/notifications');
+    apiGet('/notifications/', 'GET /api/notifications');
     sleep(0.2);
 
     // Notification count
-    apiGet(token, '/notifications/unread-count', 'GET /api/notifications/unread-count');
+    apiGet('/notifications/unread-count', 'GET /api/notifications/unread-count');
     sleep(0.2);
 
     // Categories
-    apiGet(token, '/categories/', 'GET /api/categories');
+    apiGet('/categories/', 'GET /api/categories');
     sleep(0.2);
 
     // Audit log
-    apiGet(token, '/audit-log/?page=1&page_size=10', 'GET /api/audit-log');
+    apiGet('/audit-log/?page=1&page_size=10', 'GET /api/audit-log');
   });
 
   sleep(1 + Math.random() * 2); // think time

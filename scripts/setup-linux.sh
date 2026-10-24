@@ -42,6 +42,7 @@ Flags:
 
 Environment overrides:
 - SYRA_SETUP_MODE=auto|local|production
+- SYRA_APP_ENV=local|production (default: local in local PostgreSQL mode, else production)
 - SYRA_DATABASE_URL
 - SYRA_DATABASE_MIGRATION_URL
 - SYRA_POSTGRES_PASSWORD
@@ -71,13 +72,16 @@ Environment overrides:
 - SYRA_WEB_REPORT_SCHEDULER_ENABLED
 - SYRA_NGINX_CLIENT_MAX_BODY_SIZE
 - SYRA_WORKERS
+- SYRA_BUILD_SHA (commit reported by /api/version; default: the checked-out HEAD)
 - SYRA_SEED_DEMO_DATA=0|1
 - SYRA_SEED_FORCE=0|1
+- SYRA_SEED_ALLOW_REMOTE_DB=0|1 (seed demo data into an external database; disposable databases only, and only with a non-production SYRA_APP_ENV such as local)
 - SYRA_SEED_LOGIN_USERS=0|1
 - SYRA_RESET_LOGIN_PASSWORDS=0|1
 - SYRA_ADMIN_PASSWORD
 - SYRA_INSTRUCTOR_PASSWORD
 - SYRA_STUDENT_PASSWORD
+- SYRA_FRANCPHONE_PASSWORD
 EOF
 }
 
@@ -263,6 +267,23 @@ is_placeholder_secret() {
   [[ -z "$value" || "$value" == "change-me-to-a-random-32-character-string" || "$value" == "local-dev-secret-with-at-least-32-chars" ]]
 }
 
+is_placeholder_database_url() {
+  local value="$1"
+  [[ -z "$value" || "$value" == *"your-project-ref"* || "$value" == *"your-password"* || "$value" == *"your-region"* ]]
+}
+
+# Like first_non_empty, but also skips the placeholder URLs shipped in the example env files.
+first_real_database_url() {
+  local value
+  for value in "$@"; do
+    if ! is_placeholder_database_url "$value"; then
+      printf '%s' "$value"
+      return 0
+    fi
+  done
+  return 0
+}
+
 configure_compose_files() {
   COMPOSE_FILES=(-f "${REPO_ROOT}/docker-compose.yml")
   if [[ "$RUN_LOCAL_DB" == "1" ]]; then
@@ -338,11 +359,25 @@ seed_demo_data() {
     return
   fi
 
+  # seed_mass_data.py refuses APP_ENV=production whatever the override says; refuse here instead, so set -e
+  # cannot fail the run after the services were already replaced.
+  local app_env="${APP_ENV_VALUE:-}"
+  app_env="${app_env,,}"
+  if [[ "$app_env" == "production" || "$app_env" == "prod" ]]; then
+    log "WARNING: refusing to seed demo data because APP_ENV=${APP_ENV_VALUE} (production-like stack; set SYRA_APP_ENV=local only for a disposable database)."
+    return
+  fi
+
+  if [[ "$RUN_LOCAL_DB" == "0" && "${SYRA_SEED_ALLOW_REMOTE_DB:-0}" != "1" ]]; then
+    log "WARNING: refusing to seed demo data into the external database (set SYRA_SEED_ALLOW_REMOTE_DB=1 only for a disposable database)."
+    return
+  fi
+
   log "Seeding demo data."
   if [[ "$SEED_FORCE" == "1" ]]; then
-    compose run --rm -T -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" backend python scripts/seed_mass_data.py --force
+    compose run --rm -T -e SYRA_SEED_ALLOW_REMOTE_DB -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" backend python scripts/seed_mass_data.py --force
   else
-    compose run --rm -T -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" backend python scripts/seed_mass_data.py
+    compose run --rm -T -e SYRA_SEED_ALLOW_REMOTE_DB -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" backend python scripts/seed_mass_data.py
   fi
 }
 
@@ -353,13 +388,22 @@ seed_login_users() {
   fi
 
   log "Ensuring standard login users exist."
-  if compose run --rm -T \
-    -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" \
-    -e SYRA_RESET_LOGIN_PASSWORDS="$RESET_LOGIN_PASSWORDS" \
-    -e SYRA_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
-    -e SYRA_INSTRUCTOR_PASSWORD="$INSTRUCTOR_PASSWORD" \
-    -e SYRA_STUDENT_PASSWORD="$STUDENT_PASSWORD" \
-    backend python scripts/ensure_login_users.py; then
+  # Passwords reach the container by variable NAME only (-e NAME), so values never appear in docker's argv or in a log.
+  if (
+    export SYRA_RESET_LOGIN_PASSWORDS="$RESET_LOGIN_PASSWORDS"
+    export SYRA_ADMIN_PASSWORD="$ADMIN_PASSWORD"
+    export SYRA_INSTRUCTOR_PASSWORD="$INSTRUCTOR_PASSWORD"
+    export SYRA_STUDENT_PASSWORD="$STUDENT_PASSWORD"
+    export SYRA_FRANCPHONE_PASSWORD="${SYRA_FRANCPHONE_PASSWORD:-}"
+    compose run --rm -T \
+      -v "${REPO_ROOT}/backend/scripts:/app/scripts:ro" \
+      -e SYRA_RESET_LOGIN_PASSWORDS \
+      -e SYRA_ADMIN_PASSWORD \
+      -e SYRA_INSTRUCTOR_PASSWORD \
+      -e SYRA_STUDENT_PASSWORD \
+      -e SYRA_FRANCPHONE_PASSWORD \
+      backend python scripts/ensure_login_users.py
+  ); then
     return
   fi
 
@@ -370,6 +414,27 @@ seed_login_users() {
   fi
 
   die "Standard login-user seed failed."
+}
+
+login_users_banner() {
+  if [[ "$RUN_LOCAL_DB" == "1" ]]; then
+    cat <<BANNER
+Standard login users are managed by:
+  SYRA_SEED_LOGIN_USERS=${SEED_LOGIN_USERS}
+  SYRA_RESET_LOGIN_PASSWORDS=${RESET_LOGIN_PASSWORDS}
+
+Default login passwords when accounts are created or reset:
+  admin@example.com / ${ADMIN_PASSWORD}
+  instructor@example.com / ${INSTRUCTOR_PASSWORD}
+  student1@example.com / ${STUDENT_PASSWORD}
+  student2@example.com / ${STUDENT_PASSWORD}
+BANNER
+  else
+    # Never print passwords here: production has no default ones.
+    cat <<BANNER
+Standard login users: SYRA_SEED_LOGIN_USERS=${SEED_LOGIN_USERS} (production never creates accounts with default passwords or re-activates accounts; audit with backend/scripts/report_demo_accounts.py)
+BANNER
+  fi
 }
 
 preflight_memory_warning() {
@@ -535,8 +600,9 @@ if [[ "$SETUP_MODE" == "production" ]]; then
   DATABASE_URL="${SYRA_DATABASE_URL:-$(first_non_empty "$existing_root_database_url" "$existing_database_url" "$LOCAL_DATABASE_URL")}"
   DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_non_empty "$existing_root_database_migration_url" "$existing_database_migration_url" "$existing_backend_local_database_migration_url" "")}"
 else
-  DATABASE_URL="${SYRA_DATABASE_URL:-$(first_non_empty "$existing_database_url" "$existing_root_database_url" "$LOCAL_DATABASE_URL")}"
-  DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_non_empty "$existing_database_migration_url" "$existing_root_database_migration_url" "$existing_backend_local_database_migration_url" "")}"
+  # Skip the example placeholders: a fresh checkout then resolves to the bundled 'db' service.
+  DATABASE_URL="${SYRA_DATABASE_URL:-$(first_real_database_url "$existing_database_url" "$existing_root_database_url" "$LOCAL_DATABASE_URL")}"
+  DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_real_database_url "$existing_database_migration_url" "$existing_root_database_migration_url" "$existing_backend_local_database_migration_url" "")}"
 fi
 JWT_SECRET="${SYRA_JWT_SECRET:-$(first_non_empty "$existing_jwt_secret" "$existing_root_jwt_secret" "")}"
 FRONTEND_URL="${SYRA_FRONTEND_URL:-$(first_non_empty "$existing_frontend_url" "$existing_root_public_frontend_url" "http://localhost")}"
@@ -585,6 +651,19 @@ case "$SETUP_MODE" in
     ;;
 esac
 
+if [[ "$RUN_LOCAL_DB" == "1" ]]; then
+  # Local mode runs the bundled 'db' service: never inherit another database from the env files
+  # (the root .env holds the host-side URL for native runs). Only SYRA_APP_DATABASE_URL and
+  # SYRA_DATABASE_MIGRATION_URL point the containers elsewhere.
+  if [[ "$DATABASE_URL" != *"@db:"* ]]; then
+    log "Local mode uses the bundled 'db' database, not the external DATABASE_URL (set SYRA_APP_DATABASE_URL to override)."
+    DATABASE_URL="$LOCAL_DATABASE_URL"
+  fi
+  if [[ "${DATABASE_MIGRATION_URL:-}" != *"@db:"* ]]; then
+    DATABASE_MIGRATION_URL=""
+  fi
+fi
+
 if [[ "$RUN_LOCAL_DB" == "0" ]]; then
   derived_supabase_migration_url=""
   derived_supabase_runtime_url=""
@@ -629,11 +708,25 @@ else
   AUTO_APPLY_MIGRATIONS_VALUE="false"
 fi
 
+# The commit /api/version reports (the deploy workflow passes the one it shipped). Always written,
+# so an empty value clears a stale sha.
+BUILD_SHA_VALUE="${SYRA_BUILD_SHA:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)}"
+
 if [[ "$PREPARE_ONLY" -eq 0 && "$RUN_LOCAL_DB" == "0" && "$DATABASE_URL" == "$LOCAL_DATABASE_URL" ]]; then
   die "Production mode requires SYRA_DATABASE_URL or backend/.env.docker DATABASE_URL to point at an external database."
 fi
 
 configure_compose_files
+
+# Deployment marker for the backend (core/environment.py). APP_ENV=production makes it ignore the
+# test-only switches (PRECHECK_ALLOW_TEST_BYPASS, E2E_SEED_ENABLED), as does a non-local database host.
+if [[ -n "${SYRA_APP_ENV:-}" ]]; then
+  APP_ENV_VALUE="${SYRA_APP_ENV}"
+elif [[ "$RUN_LOCAL_DB" == "1" ]]; then
+  APP_ENV_VALUE="local"
+else
+  APP_ENV_VALUE="production"
+fi
 
 if [[ -n "${SYRA_PRECHECK_ALLOW_TEST_BYPASS:-}" ]]; then
   PRECHECK_ALLOW_TEST_BYPASS="${SYRA_PRECHECK_ALLOW_TEST_BYPASS}"
@@ -712,9 +805,16 @@ else
 fi
 
 SEED_FORCE="${SYRA_SEED_FORCE:-0}"
-ADMIN_PASSWORD="${SYRA_ADMIN_PASSWORD:-Admin1234!}"
-INSTRUCTOR_PASSWORD="${SYRA_INSTRUCTOR_PASSWORD:-Instructor1234!}"
-STUDENT_PASSWORD="${SYRA_STUDENT_PASSWORD:-Student1234!}"
+if [[ "$RUN_LOCAL_DB" == "1" ]]; then
+  ADMIN_PASSWORD="${SYRA_ADMIN_PASSWORD:-Admin1234!}"
+  INSTRUCTOR_PASSWORD="${SYRA_INSTRUCTOR_PASSWORD:-Instructor1234!}"
+  STUDENT_PASSWORD="${SYRA_STUDENT_PASSWORD:-Student1234!}"
+else
+  # Production has no defaults: ensure_login_users.py creates an account there only for an explicit strong password.
+  ADMIN_PASSWORD="${SYRA_ADMIN_PASSWORD:-}"
+  INSTRUCTOR_PASSWORD="${SYRA_INSTRUCTOR_PASSWORD:-}"
+  STUDENT_PASSWORD="${SYRA_STUDENT_PASSWORD:-}"
+fi
 DB_MIGRATION_TIMEOUT_SECONDS="${SYRA_DB_MIGRATION_TIMEOUT_SECONDS:-360}"
 BACKEND_HEALTH_TIMEOUT_SECONDS="${SYRA_BACKEND_HEALTH_TIMEOUT_SECONDS:-240}"
 FRONTEND_HEALTH_TIMEOUT_SECONDS="${SYRA_FRONTEND_HEALTH_TIMEOUT_SECONDS:-120}"
@@ -730,8 +830,8 @@ if [[ "$RUN_LOCAL_DB" == "1" ]]; then
   APP_CORS_ORIGINS_DEFAULT="http://localhost:5173,http://127.0.0.1:5173"
   FRONTEND_DEV_API_BASE_URL_DEFAULT="http://127.0.0.1:8000/api"
 
-  APP_DATABASE_URL="${SYRA_APP_DATABASE_URL:-$(first_non_empty "$existing_backend_local_database_url" "$existing_root_database_url" "$APP_DATABASE_URL_DEFAULT")}"
-  APP_DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_non_empty "$existing_backend_local_database_migration_url" "$existing_root_database_migration_url" "$DATABASE_MIGRATION_URL")}"
+  APP_DATABASE_URL="${SYRA_APP_DATABASE_URL:-$(first_real_database_url "$existing_backend_local_database_url" "$existing_root_database_url" "$APP_DATABASE_URL_DEFAULT")}"
+  APP_DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-$(first_real_database_url "$existing_backend_local_database_migration_url" "$existing_root_database_migration_url" "$DATABASE_MIGRATION_URL")}"
   APP_FRONTEND_URL="${SYRA_APP_FRONTEND_URL:-$(first_non_empty "$existing_backend_local_frontend_url" "$existing_root_frontend_url" "$APP_FRONTEND_URL_DEFAULT")}"
   APP_BACKEND_URL="${SYRA_APP_BACKEND_URL:-$(first_non_empty "$existing_backend_local_backend_url" "$existing_root_backend_url" "$APP_BACKEND_URL_DEFAULT")}"
   APP_CORS_ORIGINS="${SYRA_APP_CORS_ORIGINS:-$(first_non_empty "$existing_backend_local_cors_origins" "$existing_root_cors_origins" "$APP_CORS_ORIGINS_DEFAULT")}"
@@ -793,6 +893,7 @@ set_env_value "$BACKEND_LOCAL_ENV" "FRONTEND_BASE_URL" "$APP_FRONTEND_URL"
 set_env_value "$BACKEND_LOCAL_ENV" "BACKEND_BASE_URL" "$APP_BACKEND_URL"
 set_env_value "$BACKEND_LOCAL_ENV" "CORS_ORIGINS" "$APP_CORS_ORIGINS"
 set_env_value "$BACKEND_LOCAL_ENV" "AUTO_APPLY_MIGRATIONS" "$AUTO_APPLY_MIGRATIONS_VALUE"
+set_env_value "$BACKEND_LOCAL_ENV" "APP_ENV" "$APP_ENV_VALUE"
 set_env_value "$BACKEND_LOCAL_ENV" "PRECHECK_ALLOW_TEST_BYPASS" "$PRECHECK_ALLOW_TEST_BYPASS"
 set_env_value "$BACKEND_LOCAL_ENV" "WEB_REPORT_SCHEDULER_ENABLED" "$WEB_REPORT_SCHEDULER_ENABLED"
 set_env_value "$BACKEND_LOCAL_ENV" "DB_DISABLE_POOLING" "$DB_DISABLE_POOLING_VALUE"
@@ -809,8 +910,19 @@ set_env_value "$BACKEND_LOCAL_ENV" "MAX_VIDEO_UPLOAD_MB" "512"
 set_env_value "$BACKEND_LOCAL_ENV" "MEDIA_STORAGE_PROVIDER" "$MEDIA_STORAGE_PROVIDER"
 set_env_value "$BACKEND_LOCAL_ENV" "PROCTORING_VIDEO_STORAGE_PROVIDER" "$PROCTORING_VIDEO_STORAGE_PROVIDER"
 
-set_env_value "$BACKEND_ENV" "DATABASE_URL" "$APP_DATABASE_URL"
-set_env_value "$BACKEND_ENV" "DATABASE_MIGRATION_URL" "$APP_DATABASE_MIGRATION_URL"
+if [[ "$RUN_LOCAL_DB" == "1" ]]; then
+  # backend/.env.docker is read INSIDE the containers: point it at the bundled 'db' service unless
+  # SYRA_APP_DATABASE_URL says otherwise, never at the host-side APP_DATABASE_URL meant for native
+  # runs (backend/.env). An empty migration URL makes the backend use DATABASE_URL.
+  CONTAINER_DATABASE_URL="${SYRA_APP_DATABASE_URL:-$DATABASE_URL}"
+  CONTAINER_DATABASE_MIGRATION_URL="${SYRA_DATABASE_MIGRATION_URL:-${DATABASE_MIGRATION_URL:-}}"
+else
+  CONTAINER_DATABASE_URL="$APP_DATABASE_URL"
+  CONTAINER_DATABASE_MIGRATION_URL="$APP_DATABASE_MIGRATION_URL"
+fi
+set_env_value "$BACKEND_ENV" "DATABASE_URL" "$CONTAINER_DATABASE_URL"
+set_env_value "$BACKEND_ENV" "DATABASE_MIGRATION_URL" "$CONTAINER_DATABASE_MIGRATION_URL"
+set_env_value "$BACKEND_ENV" "APP_ENV" "$APP_ENV_VALUE"
 set_env_value "$BACKEND_ENV" "JWT_SECRET" "$JWT_SECRET"
 set_env_value "$BACKEND_ENV" "FRONTEND_BASE_URL" "$FRONTEND_URL"
 set_env_value "$BACKEND_ENV" "BACKEND_BASE_URL" "$BACKEND_URL"
@@ -830,6 +942,7 @@ set_env_value "$BACKEND_ENV" "PRECHECK_ALLOW_TEST_BYPASS" "$PRECHECK_ALLOW_TEST_
 set_env_value "$BACKEND_ENV" "WEB_REPORT_SCHEDULER_ENABLED" "$WEB_REPORT_SCHEDULER_ENABLED"
 set_env_value "$BACKEND_ENV" "WORKERS" "$WORKERS"
 set_env_value "$BACKEND_ENV" "DB_DISABLE_POOLING" "$DB_DISABLE_POOLING_VALUE"
+set_env_value "$BACKEND_ENV" "BUILD_SHA" "$BUILD_SHA_VALUE"
 if [[ -n "$DB_POOL_SIZE_VALUE" ]]; then
   set_env_value "$BACKEND_ENV" "DB_POOL_SIZE" "$DB_POOL_SIZE_VALUE"
 fi
@@ -964,6 +1077,8 @@ else
   STOP_CMD="docker compose -f docker-compose.yml down"
 fi
 
+LOGIN_USERS_BANNER="$(login_users_banner)"
+
 cat <<EOF
 
 App: ${FRONTEND_URL}
@@ -971,15 +1086,7 @@ Login: ${LOGIN_URL}
 API health: ${API_HEALTH_URL}
 DB health: ${DB_HEALTH_URL}
 
-Standard login users are managed by:
-  SYRA_SEED_LOGIN_USERS=${SEED_LOGIN_USERS}
-  SYRA_RESET_LOGIN_PASSWORDS=${RESET_LOGIN_PASSWORDS}
-
-Default login passwords when accounts are created or reset:
-  admin@example.com / ${ADMIN_PASSWORD}
-  instructor@example.com / ${INSTRUCTOR_PASSWORD}
-  student1@example.com / ${STUDENT_PASSWORD}
-  student2@example.com / ${STUDENT_PASSWORD}
+${LOGIN_USERS_BANNER}
 
 Stop the stack with:
   ${STOP_CMD}

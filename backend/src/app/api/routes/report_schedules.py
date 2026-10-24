@@ -55,8 +55,7 @@ async def run_schedule_now(
     if inspect.isawaitable(artifact):
         artifact = await artifact
     report_url = artifact["report_url"]
-    subscribers = _load_subscribers(db)
-    recipients = list({*(schedule.recipients or []), *subscribers})
+    recipients = list(dict.fromkeys(schedule.recipients or []))
     send_status = "no recipients"
 
     if recipients:

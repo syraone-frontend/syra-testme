@@ -8,6 +8,9 @@ on:
     branches:
       - main
 
+env:
+  PIP_NO_CACHE_DIR: "1"
+
 jobs:
   backend-test:
     runs-on: ubuntu-latest
@@ -35,6 +38,14 @@ jobs:
       AUTO_APPLY_MIGRATIONS: "false"
       PRECHECK_ALLOW_TEST_BYPASS: "true"
     steps:
+      - name: Free runner disk space
+        working-directory: /
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          # /tmp is quota-limited on the ubuntu26 image; keep pip's temp files on the runner disk.
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          df -h / /tmp "$RUNNER_TEMP"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -49,6 +60,12 @@ jobs:
           python -m pip install -r requirements.txt pytest
       - name: Run pytest
         run: python -m pytest -q ../_workspace_nonruntime/tests/backend/tests
+      - name: Run backend/tests
+        # Separate process: this suite imports the app as `app` (PYTHONPATH=src), the suite above as `src.app`.
+        if: ${{ !cancelled() }}
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests
 
   frontend-test:
     runs-on: ubuntu-latest
@@ -70,6 +87,13 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          # /tmp is quota-limited on the ubuntu26 image; keep pip's temp files on the runner disk.
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          df -h / /tmp "$RUNNER_TEMP"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -98,6 +122,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          # /tmp is quota-limited on the ubuntu26 image; keep pip's temp files on the runner disk.
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          df -h / /tmp "$RUNNER_TEMP"
       - uses: actions/checkout@v4
       - name: Build backend image
         run: docker build -f backend/Dockerfile .

@@ -13,16 +13,18 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
 import asyncio
 from datetime import datetime, timezone
 
 from .api.router import router as api_router
 from .api.routes import media
+from .api.routes import precheck as precheck_routes
 from .core.config import get_settings
+from .core.environment import startup_safety_warnings
 from .core.logging import setup_logging
 from .core.limiter import limiter
 from .core.security import verify_token
+from .services.proctoring_readiness import inference_worker_status, video_storage_status
 from .db.session import SessionLocal
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.pool import NullPool
@@ -110,6 +112,7 @@ MAINTENANCE_PUBLIC_PATHS = {
 }
 MAINTENANCE_BYPASS_PREFIXES = (
     "/api/health",
+    "/api/version",
 )
 MAINTENANCE_ALLOWED_WRITE_PATHS = {
     "/api/auth/login",
@@ -252,7 +255,8 @@ if settings.DEV_LOG_REQUESTS:
     app.add_middleware(LogRequestsMiddleware)
 
 app.state.limiter = limiter
-app.add_middleware(SlowAPIMiddleware)
+# No SlowAPIMiddleware: the auth limits are enforced by @limiter.limit on sync routes (threadpool). The
+# middleware only re-probed a dead Redis with a blocking ping on the event loop, stalling every request.
 # Normalize path before CORS so preflights/post match expected route
 app.add_middleware(TrailingSlashNormalizeMiddleware)
 app.add_middleware(MaintenanceModeMiddleware)
@@ -281,10 +285,19 @@ class EnsureCORSHeaders(BaseHTTPMiddleware):
 app.add_middleware(EnsureCORSHeaders)
 
 
+def _retry_after_seconds(exc: RateLimitExceeded) -> int:
+    try:
+        return max(1, int(exc.limit.limit.get_expiry()))  # window length, e.g. 60 for "N/minute"
+    except Exception:
+        return 60
+
+
 @app.exception_handler(RateLimitExceeded)
-async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    # Sync on purpose: slowapi's middleware path replaces coroutine handlers with its own
+    # {"error": ...} body; a sync handler keeps {"detail": ...} on every path.
     origin = request.headers.get("origin", "")
-    headers: dict[str, str] = {"Retry-After": str(exc.detail or "60")}
+    headers: dict[str, str] = {"Retry-After": str(_retry_after_seconds(exc))}
     if _origin_is_allowed(origin):
         headers["Access-Control-Allow-Origin"] = origin
         headers["Access-Control-Allow-Credentials"] = "true"
@@ -395,15 +408,70 @@ def _run_retention_cleanup() -> None:
     )
 
 
+def _log_startup_safety() -> None:
+    """Log the test-only switches at startup. Never raises: an env flag must not stop the app from booting.
+
+    Production-like stacks ignore the switches (core/environment.py); each one that is set anyway gets a
+    CRITICAL line with the reason. On a local stack, an active bypass is announced instead.
+    """
+    try:
+        for warning in startup_safety_warnings(settings):
+            logger.critical(warning)
+        if settings.precheck_test_bypass_enabled:
+            logger.critical("PRECHECK_ALLOW_TEST_BYPASS is enabled - identity verification accepts the local test bypass flag.")
+    except Exception:
+        logger.exception("Could not evaluate the startup safety checks")
+
+
+def _log_identity_face_detector_status() -> None:
+    """Say once per worker whether identity checks can run (the cascade is vendored). Never raises."""
+    try:
+        source = precheck_routes.face_detector_source()
+    except Exception:
+        logger.exception("Could not determine the identity check face detector status")
+        return
+    if source is None:
+        logger.error(
+            "Identity check face detector is NOT loaded (haarcascade_frontalface_default.xml missing or unreadable); "
+            "POST /api/precheck answers 503 for identity-required tests until this is fixed."
+        )
+    else:
+        logger.info("Identity check face detector loaded from %s", source)
+
+
+def _log_proctoring_readiness() -> None:
+    """Log an ERROR when recording uploads or the inference worker cannot work. Never raises.
+
+    Runs on the startup thread, so the celery ping is bounded (``_PING_TIMEOUT_SECONDS`` = 2 s per ping,
+    ``_PING_DEADLINE_SECONDS`` = 8 s hard deadline in ``services.proctoring_readiness.inference_worker_status``) and
+    only happens when the inference mode is celery.
+    """
+    try:
+        storage = video_storage_status()
+        if not storage["configured"]:
+            logger.error(
+                "Proctoring video storage is NOT usable: PROCTORING_VIDEO_STORAGE_PROVIDER=%s but %s. "
+                "Every recording upload (POST /api/proctoring/{attempt_id}/video/upload) will fail with 503 "
+                "until this is fixed.",
+                storage["provider"],
+                storage["reason"],
+            )
+    except Exception:
+        logger.exception("Could not evaluate the proctoring video storage readiness")
+    try:
+        inference = inference_worker_status()
+        if inference["mode"] == "celery" and inference["available"] is False:
+            logger.error(
+                "No proctoring inference worker answered on queue %s (PROCTORING_INFERENCE_MODE=celery). "
+                "Live proctoring analysis will not start until a worker consuming that queue is running.",
+                settings.PROCTORING_INFERENCE_QUEUE,
+            )
+    except Exception:
+        logger.exception("Could not evaluate the proctoring inference worker readiness")
+
+
 def _run_startup_initialization(*, is_test_env: bool) -> None:
     _assert_required_api_routes()
-    if settings.precheck_test_bypass_enabled:
-        if settings.AUTO_APPLY_MIGRATIONS and not getattr(settings, "E2E_SEED_ENABLED", False):
-            raise RuntimeError(
-                "PRECHECK_ALLOW_TEST_BYPASS=true is not allowed when AUTO_APPLY_MIGRATIONS=true (production mode). "
-                "Either disable the bypass or set E2E_SEED_ENABLED=true to confirm this is a test environment."
-            )
-        logger.critical("PRECHECK_ALLOW_TEST_BYPASS is enabled - identity verification accepts the local test bypass flag.")
     if is_test_env:
         logger.info("Skipping automatic Alembic migrations in test environment")
         return
@@ -415,7 +483,16 @@ def _run_startup_initialization(*, is_test_env: bool) -> None:
 
 
 def _run_startup_initialization_once_per_container(*, is_test_env: bool) -> None:
-    """Serialize startup init so gunicorn workers do not race migrations."""
+    """Serialize startup init so gunicorn workers do not race migrations.
+
+    The safety lines are logged first, on every boot: the marker below survives container restarts and VM
+    reboots, and an ignored test-only switch must still be reported then. The identity face-detector status
+    and the proctoring readiness (video storage, inference worker) are logged here too, for the same reason: one
+    line per worker on every boot.
+    """
+    _log_startup_safety()
+    _log_identity_face_detector_status()
+    _log_proctoring_readiness()
     marker_path = Path(os.getenv("SYRA_STARTUP_INIT_MARKER", "/tmp/syra-startup-init.done"))
     lock_path = Path(os.getenv("SYRA_STARTUP_INIT_LOCK", "/tmp/syra-startup-init.lock"))
 
@@ -470,77 +547,35 @@ def _run_report_scheduler_tick_sync() -> None:
 
 
 def _auto_submit_stale_attempts() -> None:
-    """Find IN_PROGRESS attempts past their time limit and auto-submit them."""
-    from datetime import timedelta
-    from .models import Attempt, AttemptStatus, Exam, ProctoringEvent, SeverityEnum
-    from .modules.attempts.routes_public import _auto_score_attempt
+    """Close IN_PROGRESS attempts whose time limit (plus the 30 s grace) has passed."""
+    from .services.attempt_lifecycle import sweep_overdue_attempts
 
-    now = datetime.now(timezone.utc)
-    submitted = 0
     try:
-        with SessionLocal() as db:
-            # Find all IN_PROGRESS attempts
-            stale = db.scalars(
-                select(Attempt).where(
-                    Attempt.status == AttemptStatus.IN_PROGRESS,
-                    Attempt.started_at.isnot(None),
-                )
-            ).all()
-
-            for attempt in stale:
-                # Determine the deadline: time_limit + 30min grace, or 24h fallback
-                exam = attempt.exam
-                time_limit_min = getattr(exam, "time_limit", None) if exam else None
-                if time_limit_min:
-                    deadline = attempt.started_at + timedelta(minutes=int(time_limit_min) + 30)
-                else:
-                    deadline = attempt.started_at + timedelta(hours=24)
-
-                if now < deadline:
-                    continue
-
-                # Auto-submit this stale attempt
-                try:
-                    score_result = _auto_score_attempt(attempt, db)
-                    attempt.status = AttemptStatus.SUBMITTED
-                    attempt.submitted_at = now
-                    if score_result["score"] is not None:
-                        attempt.score = score_result["score"]
-                        attempt.grade = score_result.get("grade")
-
-                    # Record a proctoring event for audit trail
-                    event = ProctoringEvent(
-                        attempt_id=attempt.id,
-                        event_type="AUTO_SUBMITTED_TIMEOUT",
-                        severity=SeverityEnum.MEDIUM,
-                        detail=f"Attempt auto-submitted after timeout ({time_limit_min or 'no'} min limit + grace period)",
-                        occurred_at=now,
-                    )
-                    db.add(event)
-                    db.add(attempt)
-                    db.commit()
-                    submitted += 1
-                except Exception as sub_err:
-                    logger.warning("Failed to auto-submit stale attempt %s: %s", attempt.id, sub_err)
-                    try:
-                        db.rollback()
-                    except Exception:
-                        pass
+        # SessionLocal is looked up here, at call time, so the CI conftest's patched factory is used.
+        sweep_overdue_attempts(session_factory=SessionLocal)
     except Exception as exc:
         logger.error("Stale attempt cleanup error: %s", exc)
 
-    if submitted:
-        logger.info("Auto-submitted %d stale IN_PROGRESS attempt(s)", submitted)
+
+STALE_ATTEMPT_SWEEP_INITIAL_DELAY_SECONDS = 5
+STALE_ATTEMPT_SWEEP_INTERVAL_SECONDS = 60
 
 
-async def _stale_attempt_cleanup_loop():
-    """Run stale attempt cleanup every 30 minutes."""
+async def _stale_attempt_cleanup_loop(
+    *,
+    initial_delay_seconds: float = STALE_ATTEMPT_SWEEP_INITIAL_DELAY_SECONDS,
+    interval_seconds: float = STALE_ATTEMPT_SWEEP_INTERVAL_SECONDS,
+    sleep=asyncio.sleep,
+) -> None:
+    """Close overdue attempts shortly after startup, then every interval_seconds. A failing sweep never stops it."""
+    await sleep(initial_delay_seconds)
     while True:
-        await asyncio.sleep(30 * 60)
         try:
+            # The global is looked up on every pass (monkeypatchable in tests).
             await asyncio.to_thread(_auto_submit_stale_attempts)
         except Exception as exc:
             logger.error("Stale attempt cleanup loop error: %s", exc)
+        await sleep(interval_seconds)
 
 
 async def _retention_cleanup_loop():
@@ -617,6 +652,3 @@ async def lifespan(_: FastAPI):
 
 
 app.router.lifespan_context = lifespan
-
-# TEST DEPLOY
-

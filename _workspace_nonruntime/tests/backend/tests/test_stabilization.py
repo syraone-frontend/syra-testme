@@ -32,7 +32,24 @@ from src.app.api.routes import user_groups as user_groups_routes
 from src.app.api.routes import users as users_routes
 from src.app.detection.orchestrator import ProctoringOrchestrator
 from src.app.modules.tests.proctoring_requirements import get_proctoring_requirements
-from src.app.models import AccessMode, Attempt, AttemptAnswer, CourseStatus, Exam, ExamStatus, ExamType, Question, RoleEnum
+from src.app.models import (
+    AccessMode,
+    Attempt,
+    AttemptAnswer,
+    Course,
+    CourseStatus,
+    Exam,
+    ExamStatus,
+    ExamType,
+    Node,
+    Question,
+    ReportSchedule,
+    RoleEnum,
+    SystemSettings,
+)
+from src.app.modules.reports import service as reports_service_module
+from src.app.modules.reports.repository import ReportRepository
+from src.app.modules.reports.service import ReportService
 from src.app.schemas import AttemptAnswerBase, QuestionCreate, QuestionRead, ScheduleUpdate, UserPreferenceUpdate
 
 
@@ -1476,7 +1493,9 @@ def test_user_preferences_are_upserted_per_user():
     assert fetched.value == updated.value
 
 
-def test_verify_identity_marks_precheck_fields_for_submit():
+def test_verify_identity_marks_precheck_fields_for_submit(monkeypatch):
+    # A learner may only use the single-photo endpoint as the test hook, so enable the bypass explicitly.
+    monkeypatch.setattr(attempts_routes._impl.settings, "PRECHECK_ALLOW_TEST_BYPASS", True)
     attempt_id = uuid.uuid4()
     user_id = uuid.uuid4()
     exam_id = uuid.uuid4()
@@ -1877,6 +1896,139 @@ def test_run_schedule_now_returns_public_report_url(monkeypatch):
     assert "generated successfully" in result.detail.lower()
 
 
+def _owner_exam_with_attempt(db, make_user, *, tag: str, learner):
+    now = datetime.now(timezone.utc)
+    owner = make_user(
+        email=f"owner-{tag}@example.com",
+        name=f"Owner {tag}",
+        user_id=f"OWN{tag}",
+        role=RoleEnum.ADMIN,
+    )
+    course = Course(
+        title=f"Course {tag}",
+        description="",
+        status=CourseStatus.DRAFT,
+        created_by_id=owner.id,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(course)
+    db.flush()
+    node = Node(course_id=course.id, title="Module", order=0, created_at=now, updated_at=now)
+    db.add(node)
+    db.flush()
+    exam = Exam(
+        node_id=node.id,
+        title=f"Exam {tag}",
+        type=ExamType.MCQ,
+        status=ExamStatus.OPEN,
+        max_attempts=1,
+        created_by_id=owner.id,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(exam)
+    db.flush()
+    attempt = Attempt(
+        exam_id=exam.id,
+        user_id=learner.id,
+        status=attempts_routes.AttemptStatus.SUBMITTED,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(attempt)
+    db.commit()
+    return owner, exam, attempt
+
+
+def _capture_report_html(monkeypatch):
+    captured = []
+
+    async def fake_upload(_bucket, filename, content, **_kwargs):
+        captured.append(content.decode("utf-8"))
+        return {"path": filename}
+
+    monkeypatch.setattr(reports_service_module.settings, "MEDIA_STORAGE_PROVIDER", "supabase")
+    monkeypatch.setattr(reports_service_module, "upload_bytes_to_supabase", fake_upload)
+    return captured
+
+
+def test_run_report_schedule_scopes_attempts_to_owner(db, make_user, monkeypatch):
+    captured = _capture_report_html(monkeypatch)
+    learner_a = make_user(email="la@example.com", name="Learner Alpha", user_id="LA1", role=RoleEnum.LEARNER)
+    learner_b = make_user(email="lb@example.com", name="Learner Bravo", user_id="LB1", role=RoleEnum.LEARNER)
+    owner_a, _exam_a, attempt_a = _owner_exam_with_attempt(db, make_user, tag="A", learner=learner_a)
+    _owner_b, _exam_b, attempt_b = _owner_exam_with_attempt(db, make_user, tag="B", learner=learner_b)
+    schedule = ReportSchedule(name="Mine", report_type="attempt-summary", created_by_id=owner_a.id)
+    db.add(schedule)
+    db.commit()
+
+    _run(ReportService(ReportRepository(db))._run_report_schedule(schedule))
+
+    assert len(captured) == 1
+    html = captured[0]
+    assert str(attempt_a.id) in html
+    assert "Learner Alpha" in html
+    assert str(attempt_b.id) not in html
+    assert "Learner Bravo" not in html
+
+
+def test_run_report_schedule_empty_when_owner_has_no_exams(db, make_user, monkeypatch):
+    captured = _capture_report_html(monkeypatch)
+    learner = make_user(email="lc@example.com", name="Learner Charlie", user_id="LC1", role=RoleEnum.LEARNER)
+    _other, exam, attempt = _owner_exam_with_attempt(db, make_user, tag="C", learner=learner)
+    # Former owner deleted: ON DELETE SET NULL leaves an orphaned exam that still has an attempt.
+    exam.created_by_id = None
+    db.commit()
+    empty_owner = make_user(email="empty@example.com", name="Empty Owner", user_id="EMP1", role=RoleEnum.ADMIN)
+    orphan = ReportSchedule(name="Orphan", report_type="attempt-summary", created_by_id=None)
+    empty = ReportSchedule(name="Empty", report_type="attempt-summary", created_by_id=empty_owner.id)
+    db.add_all([orphan, empty])
+    db.commit()
+
+    service = ReportService(ReportRepository(db))
+    _run(service._run_report_schedule(empty))
+    _run(service._run_report_schedule(orphan))
+
+    assert len(captured) == 2
+    for html in captured:
+        assert str(attempt.id) not in html
+        assert "Learner Charlie" not in html
+
+
+def test_run_schedule_now_uses_recipients_only_not_global_subscribers(db, make_user, monkeypatch):
+    owner = make_user(email="runner@example.com", name="Runner", user_id="RUN1", role=RoleEnum.ADMIN)
+    db.add(SystemSettings(key="subscribers", value=json.dumps(["global@x.com"])))
+    schedule = ReportSchedule(
+        name="Picked",
+        report_type="attempt-summary",
+        recipients=["owner-pick@x.com"],
+        created_by_id=owner.id,
+    )
+    db.add(schedule)
+    db.commit()
+    sent_to = []
+
+    async def fake_send_email(_subject, recipient, _body):
+        sent_to.append(recipient)
+        return True
+
+    async def fake_integration_event(*_args, **_kwargs):
+        return None
+
+    async def fake_run_report_schedule(_self, _schedule):
+        return {"file_path": "x.html", "report_url": "http://127.0.0.1:8000/api/media/reports/public/t"}
+
+    monkeypatch.setattr(reports_service_module, "send_email", fake_send_email)
+    monkeypatch.setattr(reports_service_module, "send_report_integration_event", fake_integration_event)
+    monkeypatch.setattr(ReportService, "_run_report_schedule", fake_run_report_schedule)
+
+    result = _run(ReportService(ReportRepository(db)).run_schedule_now(schedule_id=str(schedule.id), actor_id=owner.id))
+
+    assert sent_to == ["owner-pick@x.com"]
+    assert result.email_status == "sent"
+
+
 def test_schedule_update_changes_existing_assignment():
     schedule_id = uuid.uuid4()
     exam_id = uuid.uuid4()
@@ -2055,7 +2207,7 @@ def test_course_payload_normalizes_and_rejects_duplicate_titles():
             return DummyScalarResult()
 
     try:
-        courses_routes._ensure_unique_course_title(DummySession(), "Secure Testing")
+        courses_routes._ensure_unique_course_title(DummySession(), "Secure Testing", owner_id=uuid.uuid4())
     except HTTPException as exc:
         assert exc.status_code == 409
         assert exc.detail == "Course title exists"

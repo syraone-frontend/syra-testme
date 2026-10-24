@@ -13,8 +13,14 @@ import sys
 import uuid
 from datetime import datetime, timezone
 
-from src.app.db.session import SessionLocal
+from src.app.db.session import SessionLocal, engine
 from src.app.models import Attempt, ProctoringEvent, SeverityEnum, User
+from src.app.ops.seed_guard import (
+    add_allow_remote_db_argument,
+    allow_remote_db_requested,
+    assert_safe_to_seed,
+    run_refusing_cleanly,
+)
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -49,8 +55,10 @@ def main():
     parser.add_argument("--url", default=DEFAULT_URL)
     parser.add_argument("--source", choices=["camera", "screen"], default="camera")
     parser.add_argument("--owner-email", default="mostafa@testme.com")
+    add_allow_remote_db_argument(parser)
     args = parser.parse_args()
 
+    assert_safe_to_seed(engine.url, allow_remote_db=allow_remote_db_requested(args))
     session = SessionLocal()
     try:
         attempt = resolve_attempt(session, args.attempt_id, args.owner_email)
@@ -86,4 +94,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_refusing_cleanly(main))

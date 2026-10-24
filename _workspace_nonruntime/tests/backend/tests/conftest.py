@@ -8,6 +8,9 @@ os.environ.setdefault("JWT_SECRET", "test-secret-key-with-at-least-32-chars")
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://postgres:password@localhost:5432/syra_lms")
 os.environ.setdefault("AUTO_APPLY_MIGRATIONS", "false")
 os.environ.setdefault("PRECHECK_ALLOW_TEST_BYPASS", "true")
+# Forced, not defaulted: the rate limiter fixes its storage when src.app.core.limiter is imported, and tests
+# must never count in (or reset) a developer's Redis picked up from REDIS_URL or a CWD .env.
+os.environ["RATE_LIMIT_STORAGE_URI"] = "memory://"
 
 CURRENT_FILE = Path(__file__).resolve()
 REPO_ROOT = next(
@@ -54,6 +57,17 @@ from src.app.models import (
     User,
 )
 from tests.postgres_test_utils import create_test_engine, drop_postgres_database
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    # The limiter is a process-wide singleton and every TestClient request has the same key,
+    # so every test starts (and ends) with empty buckets.
+    from src.app.core.limiter import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture()
@@ -123,6 +137,7 @@ def make_user(db):
         role: RoleEnum,
         password: str = "Password123!",
         is_active: bool = True,
+        created_by_id=None,
     ) -> User:
         user = User(
             email=email,
@@ -131,6 +146,7 @@ def make_user(db):
             role=role,
             is_active=is_active,
             hashed_password=hash_password(password),
+            created_by_id=created_by_id,
         )
         db.add(user)
         db.commit()
@@ -151,12 +167,14 @@ def admin_user(make_user) -> User:
 
 
 @pytest.fixture()
-def learner_user(make_user) -> User:
+def learner_user(make_user, admin_user) -> User:
+    # Created by admin_user, as in production, so admin_user may schedule this learner.
     return make_user(
         email="learner@example.com",
         name="Learner User",
         user_id="LRN001",
         role=RoleEnum.LEARNER,
+        created_by_id=admin_user.id,
     )
 
 

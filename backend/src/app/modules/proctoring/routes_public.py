@@ -22,6 +22,7 @@ from ...api.deps import ensure_exam_owner, ensure_permission, get_current_user, 
 from ...core.security import verify_token
 from ...core.config import get_settings
 from ...models import Attempt, AttemptStatus, Exam, Notification, ProctoringEvent, RoleEnum, SeverityEnum, SystemSettings, User
+from ...services.attempt_lifecycle import NON_VIOLATION_EVENT_TYPES
 from ...services.normalized_relations import exam_proctoring
 from ...schemas import (
     AttemptProctoringSummaryRead,
@@ -77,6 +78,8 @@ VIDEO_UPLOAD_STATUS_CACHE_TTL_SECONDS = 3.0
 _video_upload_status_cache: TimedSingleFlightCache[list[dict[str, object]]] = TimedSingleFlightCache(
     ttl_seconds=VIDEO_UPLOAD_STATUS_CACHE_TTL_SECONDS
 )
+# A closed attempt that has produced no upload row at all after this long is reported as "Not uploaded".
+NOT_UPLOADED_AFTER = timedelta(minutes=10)
 
 # Live monitoring state is stored in Redis (see services/live_bus.py) so it is
 # shared across all Gunicorn workers. Student WebSockets publish to Redis;
@@ -360,6 +363,33 @@ def _normalize_video_upload_progress_meta(meta: object, occurred_at: datetime | 
     }
 
 
+def _as_utc(value: object) -> datetime | None:
+    """Parse a datetime or ISO string; a naive value is treated as UTC."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _normalize_video_upload_failed_meta(meta: object, occurred_at: datetime | None = None) -> dict[str, object] | None:
+    if not isinstance(meta, dict):
+        return None
+
+    failed_at = occurred_at or _as_utc(meta.get("completed_at"))
+    return {
+        "session_id": str(meta.get("session_id") or "").strip(),
+        "source": _normalize_video_source(meta.get("source")),
+        "size": _coerce_non_negative_int(meta.get("size")),
+        "created_at": failed_at.isoformat() if failed_at else None,
+    }
+
+
 def _expected_video_sources(attempt: Attempt) -> list[str]:
     if not attempt.exam:
         return []
@@ -378,13 +408,31 @@ def _build_attempt_video_upload_summary(
     *,
     saved_by_source: Mapping[str, dict[str, object]] | None = None,
     progress_by_source: Mapping[str, dict[str, object]] | None = None,
+    failed_by_source: Mapping[str, dict[str, object]] | None = None,
+    now: datetime | None = None,
 ) -> dict[str, object]:
     saved_items = dict(saved_by_source or {})
     progress_items = dict(progress_by_source or {})
+    failed_items = dict(failed_by_source or {})
     required_sources = _expected_video_sources(attempt)
-    available_sources = set(required_sources) | set(saved_items.keys()) | set(progress_items.keys())
+    available_sources = (
+        set(required_sources) | set(saved_items.keys()) | set(progress_items.keys()) | set(failed_items.keys())
+    )
     ordered_sources = [source for source in ("camera", "screen") if source in available_sources]
     ordered_sources.extend(sorted(source for source in available_sources if source not in {"camera", "screen"}))
+
+    # A closed attempt past the grace window is not waiting: a required source with no row at all never
+    # started uploading and never will. A source still mid-upload keeps the attempt "uploading".
+    submitted_at = _as_utc(getattr(attempt, "submitted_at", None))
+    closed_past_window = (
+        attempt.status in {AttemptStatus.SUBMITTED, AttemptStatus.GRADED}
+        and submitted_at is not None
+        and (now or datetime.now(timezone.utc)) - submitted_at > NOT_UPLOADED_AFTER
+    )
+    missing_sources = {
+        source for source in required_sources
+        if source not in saved_items and source not in progress_items and source not in failed_items
+    }
 
     source_summaries: list[dict[str, object]] = []
     for source in ordered_sources:
@@ -421,15 +469,26 @@ def _build_attempt_video_upload_summary(
 
         progress_percent = _clamp_progress_percent(progress_item.get("progress_percent") if progress_item else 0, default=0)
         status = _normalize_video_upload_status(progress_item.get("status") if progress_item else "not_started")
+        if status == "complete":
+            # The client's word is not proof: only a valid VIDEO_SAVED (handled above) makes a source complete.
+            status = "processing"
         if status in {"uploading", "processing"}:
             progress_percent = min(99, progress_percent)
-        if status == "complete":
-            progress_percent = 100
+
+        failed_item = failed_items.get(source)
+        session_id = str(progress_item.get("session_id") or "") if progress_item else ""
+        if failed_item:
+            failed_at = _as_utc(failed_item.get("created_at"))
+            progress_at = _as_utc(progress_item.get("created_at")) if progress_item else None
+            if progress_at is None or failed_at is None or failed_at >= progress_at:
+                status = "error"
+                progress_percent = min(99, progress_percent)
+                session_id = str(failed_item.get("session_id") or "") or session_id
 
         source_summaries.append({
             "source": source,
             "label": source.title(),
-            "session_id": str(progress_item.get("session_id") or "") if progress_item else "",
+            "session_id": session_id,
             "progress_percent": progress_percent,
             "remaining_percent": max(0, 100 - progress_percent),
             "status": status,
@@ -437,6 +496,15 @@ def _build_attempt_video_upload_summary(
             "total_bytes": _coerce_non_negative_int(progress_item.get("total_bytes")) if progress_item else 0,
             "has_saved_video": False,
         })
+
+    never_uploaded: set[str] = set()
+    if closed_past_window and not any(
+        item["status"] in {"queued", "uploading", "processing"} for item in source_summaries
+    ):
+        never_uploaded = missing_sources
+        for item in source_summaries:
+            if item["source"] in never_uploaded:
+                item["status"] = "error"
 
     upload_percent = (
         int(round(sum(int(item["progress_percent"]) for item in source_summaries) / len(source_summaries)))
@@ -454,7 +522,11 @@ def _build_attempt_video_upload_summary(
         status_label = "Upload complete"
     elif failed:
         summary_status = "error"
-        status_label = "Upload failed"
+        # A real failure (a failed upload or an unusable saved video) is the more useful label.
+        upload_failed = any(
+            item["status"] == "error" and item["source"] not in never_uploaded for item in source_summaries
+        )
+        status_label = "Upload failed" if upload_failed else "Not uploaded"
     elif uploading or upload_percent > 0:
         summary_status = "uploading"
         status_label = "Uploading in background"
@@ -512,6 +584,7 @@ _PROCTORING_SUMMARY_EXCLUDED_EVENT_TYPES = {
     "CERTIFICATE_REVIEW_REJECTED",
     "FACE_REAPPEARED",
     "FACE_MATCH_RECOVERED",
+    *NON_VIOLATION_EVENT_TYPES,
 }
 
 
@@ -782,7 +855,7 @@ def _attempt_or_forbidden(attempt_id: str, db: Session, current):
                 Attempt.face_signature,
             ),
             joinedload(Attempt.user).load_only(User.id, User.name),
-            joinedload(Attempt.exam).load_only(Exam.id, Exam.title, Exam.proctoring_config),
+            joinedload(Attempt.exam).load_only(Exam.id, Exam.title, Exam.proctoring_config, Exam.created_by_id),
         )
         .where(Attempt.id == attempt_pk)
     ).unique().first()
@@ -792,6 +865,8 @@ def _attempt_or_forbidden(attempt_id: str, db: Session, current):
         raise HTTPException(status_code=403, detail=_t("not_allowed"))
     if current.role != RoleEnum.LEARNER:
         ensure_permission(db, current, "View Attempt Analysis")
+        exam = attempt.exam or db.get(Exam, attempt.exam_id)
+        ensure_exam_owner(exam, current, detail=_t("not_allowed"), status_code=403)
     return attempt
 
 
@@ -1128,6 +1203,7 @@ AUTO_SUBMIT_EXCLUDED_EVENT_TYPES = {
     "ATTEMPT_PAUSED", "ATTEMPT_RESUMED",
     "SCREEN_SHARE_LOST",  # browser fullscreen ↔ screen-share conflict, not cheating
     "TAB_SWITCH",         # browser fires spurious blur events during screen share
+    *NON_VIOLATION_EVENT_TYPES,
 }
 
 
@@ -1844,6 +1920,10 @@ def list_exam_video_upload_status(
     current=Depends(require_permission("View Attempt Analysis", RoleEnum.ADMIN, RoleEnum.INSTRUCTOR)),
 ):
     exam_pk = parse_uuid_param(exam_id, detail=_t("exam_not_found"))
+    exam = db.get(Exam, exam_pk)
+    if not exam:
+        raise HTTPException(status_code=404, detail=_t("test_not_found"))
+    ensure_exam_owner(exam, current)
     filtered_attempt_pks: list[object] = []
     seen_attempt_ids: set[str] = set()
     for raw_attempt_ids in attempt_ids or []:
@@ -1903,7 +1983,7 @@ def list_exam_video_upload_status(
                 )
                 .where(
                     ProctoringEvent.attempt_id.in_(attempt_ids),
-                    ProctoringEvent.event_type.in_(("VIDEO_SAVED", "VIDEO_UPLOAD_PROGRESS")),
+                    ProctoringEvent.event_type.in_(("VIDEO_SAVED", "VIDEO_UPLOAD_PROGRESS", "VIDEO_UPLOAD_FAILED")),
                 )
                 .order_by(ProctoringEvent.occurred_at.desc())
             )
@@ -1911,6 +1991,7 @@ def list_exam_video_upload_status(
 
         saved_by_attempt: dict[str, dict[str, dict[str, object]]] = {}
         progress_by_attempt: dict[str, dict[str, dict[str, object]]] = {}
+        failed_by_attempt: dict[str, dict[str, dict[str, object]]] = {}
         for event in relevant_events:
             attempt_key = str(event.attempt_id)
             if event.event_type == "VIDEO_SAVED":
@@ -1926,12 +2007,20 @@ def list_exam_video_upload_status(
                     continue
                 source = _normalize_video_source(item.get("source"))
                 progress_by_attempt.setdefault(attempt_key, {}).setdefault(source, item)
+                continue
+            if event.event_type == "VIDEO_UPLOAD_FAILED":
+                item = _normalize_video_upload_failed_meta(event.meta, event.occurred_at)
+                if not item:
+                    continue
+                source = _normalize_video_source(item.get("source"))
+                failed_by_attempt.setdefault(attempt_key, {}).setdefault(source, item)
 
         rows = [
             _build_attempt_video_upload_summary(
                 attempt,
                 saved_by_source=saved_by_attempt.get(str(attempt.id)),
                 progress_by_source=progress_by_attempt.get(str(attempt.id)),
+                failed_by_source=failed_by_attempt.get(str(attempt.id)),
             )
             for attempt in attempts
         ]

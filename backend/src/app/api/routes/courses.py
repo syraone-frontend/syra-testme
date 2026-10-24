@@ -47,11 +47,12 @@ def _clean_optional_text(value: str | None) -> str | None:
     return text or None
 
 
-def _ensure_unique_course_title(db: Session, title: str, existing_course_id=None):
+def _ensure_unique_course_title(db: Session, title: str, *, owner_id, existing_course_id=None):
+    # Unique per owner: courses are owner-scoped, so another admin's course of the same name is no clash.
     normalized = title.strip().lower()
     existing = _query_first(
         db,
-        select(Course).where(func.lower(Course.title) == normalized)
+        select(Course).where(Course.created_by_id == owner_id, func.lower(Course.title) == normalized)
     )
     if existing and getattr(existing, "id", None) != existing_course_id:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_t("course_title_exists"))
@@ -92,7 +93,7 @@ def list_courses(db: Session = Depends(get_db_dep), current=Depends(get_current_
 @router.post("/", response_model=CourseRead)
 def create_course(body: CourseCreate, db: Session = Depends(get_db_dep), current=Depends(require_permission("Edit Tests", RoleEnum.ADMIN, RoleEnum.INSTRUCTOR))):
     payload = _normalize_course_payload(body)
-    _ensure_unique_course_title(db, payload["title"])
+    _ensure_unique_course_title(db, payload["title"], owner_id=current.id)
     now = datetime.now(timezone.utc)
     course = Course(
         title=payload["title"],
@@ -136,7 +137,10 @@ def update_course(course_id: str, body: CourseBase, db: Session = Depends(get_db
     if course.created_by_id != current.id:
         raise HTTPException(status_code=403, detail=_t("not_allowed"))
     payload = _normalize_course_payload(body)
-    _ensure_unique_course_title(db, payload["title"], existing_course_id=course.id)
+    # An unchanged title is never a conflict, even when the owner has two courses with that title
+    # (e.g. a hand-made "General" next to the auto-created default course).
+    if payload["title"].strip().lower() != (course.title or "").strip().lower():
+        _ensure_unique_course_title(db, payload["title"], owner_id=current.id, existing_course_id=course.id)
     for field, value in payload.items():
         setattr(course, field, value)
     course.updated_at = datetime.now(timezone.utc)
