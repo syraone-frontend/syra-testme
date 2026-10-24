@@ -17,7 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # ── Python dependencies (cached layer) ──────────────────
 COPY backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir --default-timeout=180 --retries 10 -r requirements.txt
+COPY backend/constraints.txt ./constraints.txt
+RUN pip install --no-cache-dir --default-timeout=180 --retries 10 -r requirements.txt -c constraints.txt
 
 # ── Application code ────────────────────────────────────
 COPY backend/src/ ./src/
