@@ -62,6 +62,7 @@ def video_storage_status() -> dict:
 # DEEPFACE_HOME defaults to ``~`` (deepface/commons/folder_utils.py, weight_utils.py).
 _DEEPFACE_CASCADES = ("haarcascade_frontalface_default.xml", "haarcascade_eye.xml")
 _FACENET512_WEIGHTS = os.path.join(".deepface", "weights", "facenet512_weights.h5")
+_SUPPORTED_DEEPFACE_MODEL = "Facenet512"
 
 
 def _deepface_installed() -> bool:
@@ -86,10 +87,23 @@ def identity_matching_status() -> dict:
     missing means ``detection.face_verification`` falls back to MediaPipe landmarks, which cannot tell
     different people apart; ``reason`` says what is missing. Cheap on purpose (no tensorflow/deepface
     import, a few stat calls), so it is not cached.
+
+    A ``DEEPFACE_MODEL`` override (read by ``detection.face_verification``) other than Facenet512 reports
+    "fallback": deepface keeps each model's weights file name in that model's own module, the image bakes
+    only Facenet512, and the precheck treats any non-512-D signature as MediaPipe (threshold, mode).
     """
     try:
         if not _deepface_installed():
             return {"engine": "fallback", "reason": "the deepface package is not installed"}
+        model = os.environ.get("DEEPFACE_MODEL", _SUPPORTED_DEEPFACE_MODEL)  # same default as face_verification
+        if model != _SUPPORTED_DEEPFACE_MODEL:
+            return {
+                "engine": "fallback",
+                "reason": (
+                    f"DEEPFACE_MODEL={model!r} is not {_SUPPORTED_DEEPFACE_MODEL}, the only model the image "
+                    "bakes and the identity check is tuned for"
+                ),
+            }
         data_dir = _cv2_data_dir()
         missing = [name for name in _DEEPFACE_CASCADES if not os.path.isfile(os.path.join(data_dir, name))]
         if missing:

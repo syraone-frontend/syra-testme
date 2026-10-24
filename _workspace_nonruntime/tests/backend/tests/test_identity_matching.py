@@ -36,6 +36,7 @@ def matching_env(monkeypatch, tmp_path):
     monkeypatch.setattr(proctoring_readiness, "_deepface_installed", lambda: True)
     monkeypatch.setattr(proctoring_readiness, "_cv2_data_dir", lambda: str(data_dir))
     monkeypatch.setenv("DEEPFACE_HOME", str(home))
+    monkeypatch.delenv("DEEPFACE_MODEL", raising=False)  # default model: Facenet512
     monkeypatch.setattr(get_settings(), "PROCTORING_INFERENCE_MODE", "local")  # /api/health: no broker ping
     return {"data_dir": data_dir, "home": home, "weights": weights}
 
@@ -184,3 +185,30 @@ def test_embedding_via_deepface_logs_error_once_when_it_falls_back(monkeypatch, 
     errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1  # once per process: this path runs on every live proctoring frame
     assert "DeepFace represent() failed" in errors[0] and "falling back to MediaPipe landmark" in errors[0]
+
+
+# --------------------------------------------------------------------------- DEEPFACE_MODEL override
+
+
+@pytest.mark.parametrize("model", [None, "Facenet512"])
+def test_identity_matching_is_deepface_with_the_default_model(matching_env, monkeypatch, model):
+    if model is None:
+        monkeypatch.delenv("DEEPFACE_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("DEEPFACE_MODEL", model)
+    assert identity_matching_status() == {"engine": "deepface", "reason": None}
+
+
+@pytest.mark.parametrize("model", ["ArcFace", "Facenet", "facenet512", ""])
+def test_identity_matching_falls_back_when_deepface_model_is_overridden(matching_env, monkeypatch, model):
+    # face_verification honours DEEPFACE_MODEL; the probe only knows Facenet512's weights, and the precheck
+    # labels any non-512-D signature "mediapipe" (e.g. Facenet is 128-D), so "deepface" would mislead.
+    monkeypatch.setenv("DEEPFACE_MODEL", model)
+    status = identity_matching_status()
+    assert status["engine"] == "fallback"
+    assert f"DEEPFACE_MODEL={model!r}" in status["reason"] and "Facenet512" in status["reason"]
+
+
+def test_probe_uses_the_same_model_default_as_face_verification():
+    assert face_verification._deepface_model_name == os.environ.get("DEEPFACE_MODEL", "Facenet512")
+    assert proctoring_readiness._SUPPORTED_DEEPFACE_MODEL == "Facenet512"
