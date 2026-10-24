@@ -23,6 +23,10 @@ logger = logging.getLogger(__name__)
 
 FRONTAL_FACE_CASCADE_FILENAME = "haarcascade_frontalface_default.xml"
 VENDORED_FRONTAL_FACE_CASCADE = Path(__file__).resolve().parent / "data" / FRONTAL_FACE_CASCADE_FILENAME
+# Not used by this module: DeepFace's "opencv" detector needs it (with the frontal one) in cv2/data,
+# where the Docker image copies both (backend/Dockerfile).
+EYE_CASCADE_FILENAME = "haarcascade_eye.xml"
+VENDORED_EYE_CASCADE = Path(__file__).resolve().parent / "data" / EYE_CASCADE_FILENAME
 
 
 class FaceDetectorUnavailable(RuntimeError):

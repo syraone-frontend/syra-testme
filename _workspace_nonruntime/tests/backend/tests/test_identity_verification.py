@@ -32,6 +32,7 @@ FIXTURES_DIR = Path(__file__).resolve().parents[2] / "frontend" / "tests" / "e2e
 SELFIE = FIXTURES_DIR / "ocr-selfie-grace.jpg"      # public-domain Grace Hopper portrait (Wikimedia)
 ID_CARD = FIXTURES_DIR / "ocr-id-card-grace.png"    # synthetic "SYRA ID CARD" with the same face, ID A1234567
 VENDORED_SHA256 = "0f7d4527844eb514d4a4948e822da90fbb16a34a0bbbbc6adc6498747a5aafb0"
+VENDORED_EYE_SHA256 = "71cc64fc305a355dc60067880f6fbbd43dd155bd63ee3844661a1bda34b2fd8c"  # opencv-python 4.x wheel
 UNAVAILABLE_EN = translate("identity_check_unavailable")
 SUCCESS_KEYS = {
     "status", "requirements", "face_match_score", "lighting_ok", "id_verified", "all_pass", "failure_reasons",
@@ -121,6 +122,17 @@ def test_vendored_cascade_file_is_intact():
     data = path.read_bytes()
     assert hashlib.sha256(data).hexdigest() == VENDORED_SHA256  # catches CRLF/whitespace rewrites
     assert b"Intel License Agreement" in data[:4096]  # redistribution notice stays with the file
+
+
+def test_vendored_eye_cascade_file_is_intact_and_loads():
+    # DeepFace's "opencv" detector needs this file in cv2/data; the Docker image copies it there.
+    path = haar_cascade.VENDORED_EYE_CASCADE
+    assert path.is_file()
+    data = path.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == VENDORED_EYE_SHA256  # catches CRLF/whitespace rewrites
+    assert b"Intel License Agreement" in data[:4096]
+    classifier = cv2.CascadeClassifier(str(path))
+    assert not classifier.empty()
 
 
 def test_cascade_loader_prefers_vendored_file():
