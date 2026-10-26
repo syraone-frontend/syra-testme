@@ -1841,6 +1841,7 @@
   "admin_subscribers_already_in_list": "Pelanggan ini sudah ada dalam daftar.",
   "admin_subscribers_empty_state": "Penerima laporan tersimpan akan muncul di sini setelah Anda menambahkan alamat email.",
   "admin_monitor_session_ended": "Sesi berakhir — pelajar terputus.",
+  "admin_monitor_no_permission": "Anda tidak memiliki izin untuk menonton sesi ini",
   "admin_monitor_attempt_force_submitted": "Percobaan telah dikirim paksa.",
   "admin_monitor_unknown_error": "Kesalahan tidak diketahui",
   "admin_monitor_ws_connection_failed": "Koneksi WebSocket gagal",

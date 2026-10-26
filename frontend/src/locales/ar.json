@@ -1862,6 +1862,7 @@
   "admin_subscribers_already_in_list": "هؤلاء المشتركون موجودون بالفعل في القائمة.",
   "admin_subscribers_empty_state": "سيظهر مستلمو التقارير المحفوظون هنا بمجرد إضافة عناوين بريد إلكتروني.",
   "admin_monitor_session_ended": "انتهت الجلسة — انقطع اتصال المتعلم.",
+  "admin_monitor_no_permission": "ليس لديك إذن لمشاهدة هذه الجلسة",
   "admin_monitor_attempt_force_submitted": "تم تسليم المحاولة إجبارياً.",
   "admin_monitor_unknown_error": "خطأ غير معروف",
   "admin_monitor_ws_connection_failed": "فشل اتصال WebSocket",

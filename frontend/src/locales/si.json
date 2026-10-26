@@ -1841,6 +1841,7 @@
   "admin_subscribers_already_in_list": "මෙම ග්‍රාහකයන් දැනටමත් ලැයිස්තුවේ ඇත.",
   "admin_subscribers_empty_state": "ඔබ ඊමේල් ලිපින එකතු කළ පසු සුරැකි වාර්තා ලබන්නන් මෙහි දිස්වනු ඇත.",
   "admin_monitor_session_ended": "සැසිය අවසන් විය — ඉගෙනුම්කරුවා විසන්ධි විය.",
+  "admin_monitor_no_permission": "මෙම සැසිය නැරඹීමට ඔබට අවසර නැත",
   "admin_monitor_attempt_force_submitted": "උත්සාහය බලහත්කාරයෙන් ඉදිරිපත් කරන ලදී.",
   "admin_monitor_unknown_error": "නොදන්නා දෝෂයකි",
   "admin_monitor_ws_connection_failed": "WebSocket සම්බන්ධතාව අසමත් විය",

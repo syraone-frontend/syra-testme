@@ -1841,6 +1841,7 @@
   "admin_subscribers_already_in_list": "እነዚህ ተመዝጋቢዎች ቀደም ሲል በዝርዝሩ ውስጥ ናቸው።",
   "admin_subscribers_empty_state": "ኢሜይል አድራሻዎች ሲያክሉ የተቀመጡ ሪፖርት ተቀባዮች እዚህ ይታያሉ።",
   "admin_monitor_session_ended": "ክፍለ ጊዜ አልቋል — ተማሪ ተቋርጧል።",
+  "admin_monitor_no_permission": "ይህን ክፍለ ጊዜ ለመከታተል ፈቃድ የለዎትም",
   "admin_monitor_attempt_force_submitted": "ሙከራ በኃይል ቀርቧል።",
   "admin_monitor_unknown_error": "ያልታወቀ ስህተት",
   "admin_monitor_ws_connection_failed": "WebSocket ግንኙነት አልተሳካም",

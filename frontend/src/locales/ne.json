@@ -1841,6 +1841,7 @@
   "admin_subscribers_already_in_list": "यी सदस्यहरू पहिले नै सूचीमा छन्।",
   "admin_subscribers_empty_state": "तपाईंले इमेल ठेगानाहरू थप्दा सुरक्षित रिपोर्ट प्राप्तकर्ताहरू यहाँ देखिनेछन्।",
   "admin_monitor_session_ended": "सत्र समाप्त भयो — शिक्षार्थी विच्छेद भयो।",
+  "admin_monitor_no_permission": "तपाईंलाई यो सत्र हेर्ने अनुमति छैन",
   "admin_monitor_attempt_force_submitted": "प्रयास बलपूर्वक पेश गरियो।",
   "admin_monitor_unknown_error": "अज्ञात त्रुटि",
   "admin_monitor_ws_connection_failed": "WebSocket जडान असफल",

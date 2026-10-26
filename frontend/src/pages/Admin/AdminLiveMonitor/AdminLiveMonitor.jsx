@@ -31,6 +31,8 @@ function LiveViewer({ attemptId, token, onClose }) {
   const reconnectTimer = useRef(null)
   const reconnectCount = useRef(0)
   const intentionalClose = useRef(false)
+  const everOpened = useRef(false)
+  const accessProbed = useRef(false)
   const [alerts, setAlerts] = useState([])
   const [summary, setSummary] = useState(null)
   const [sessionInfo, setSessionInfo] = useState(null)
@@ -47,6 +49,7 @@ function LiveViewer({ attemptId, token, onClose }) {
     wsRef.current = ws
 
     ws.onopen = () => {
+      everOpened.current = true
       setConnected(true)
       setError('')
       reconnectCount.current = 0
@@ -100,15 +103,55 @@ function LiveViewer({ attemptId, token, onClose }) {
       }
     }
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       setConnected(false)
-      // Auto-reconnect with exponential backoff (max 10s), up to 5 attempts
-      if (!intentionalClose.current && reconnectCount.current < 5) {
+      if (intentionalClose.current) return
+
+      const scheduleReconnect = () => {
+        // Auto-reconnect with exponential backoff (max 10s), up to 5 attempts
+        if (intentionalClose.current || reconnectCount.current >= 5) return
         const delay = Math.min(1000 * 2 ** reconnectCount.current, 10000)
         reconnectCount.current += 1
         setError(t('admin_monitor_disconnected_reconnecting', { seconds: Math.round(delay / 1000) }))
         reconnectTimer.current = setTimeout(connectWs, delay)
       }
+
+      // Terminal closes: retrying cannot succeed
+      const code = Number(event?.code)
+      if (code === 4401 || code === 4403) {
+        intentionalClose.current = true
+        setError(t('admin_monitor_no_permission'))
+        return
+      }
+      if (code === 4404) {
+        // Keep the backend's error message already received
+        intentionalClose.current = true
+        setError((prev) => prev || t('admin_monitor_unknown_error'))
+        return
+      }
+      if (code === 1000) {
+        intentionalClose.current = true
+        setError(t('admin_monitor_session_ended'))
+        return
+      }
+
+      // A denied handshake reaches the browser as 1006 before onopen; probe once to tell it from a network drop
+      if (!everOpened.current && !accessProbed.current) {
+        accessProbed.current = true
+        api.get('/proctoring/admin/live')
+          .then(scheduleReconnect)
+          .catch((err) => {
+            if (intentionalClose.current) return
+            if (Number(err?.response?.status) === 403) {
+              intentionalClose.current = true
+              setError(t('admin_monitor_no_permission'))
+              return
+            }
+            scheduleReconnect()
+          })
+        return
+      }
+      scheduleReconnect()
     }
 
     ws.onerror = () => {
@@ -120,6 +163,8 @@ function LiveViewer({ attemptId, token, onClose }) {
 
   useEffect(() => {
     intentionalClose.current = false
+    everOpened.current = false
+    accessProbed.current = false
     reconnectCount.current = 0
     connectWs()
 
@@ -231,8 +276,8 @@ export default function AdminLiveMonitor() {
   }, [])
 
   useEffect(() => {
-    if (watchingAttemptId) return
     fetchSessions()
+    if (watchingAttemptId) return
     pollRef.current = setInterval(fetchSessions, 5000)
     return () => clearInterval(pollRef.current)
   }, [fetchSessions, watchingAttemptId])

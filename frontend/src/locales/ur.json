@@ -1854,6 +1854,7 @@
   "admin_subscribers_already_in_list": "یہ مشترکین پہلے سے فہرست میں ہیں۔",
   "admin_subscribers_empty_state": "ای میل ایڈریس شامل کرنے کے بعد رپورٹ وصول کنندگان یہاں ظاہر ہوں گے۔",
   "admin_monitor_session_ended": "نشست ختم ہو گیا — سیکھنے والا منقطع ہو گیا۔",
+  "admin_monitor_no_permission": "آپ کو یہ نشست دیکھنے کی اجازت نہیں ہے",
   "admin_monitor_attempt_force_submitted": "کوشش زبردستی جمع کی گئی۔",
   "admin_monitor_unknown_error": "نامعلوم خرابی",
   "admin_monitor_ws_connection_failed": "WebSocket کنکشن ناکام",

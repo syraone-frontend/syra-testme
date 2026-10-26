@@ -1873,6 +1873,7 @@
   "admin_subscribers_already_in_list": "These subscribers are already in the list.",
   "admin_subscribers_empty_state": "Saved report recipients will appear here once you add email addresses.",
   "admin_monitor_session_ended": "Session ended — learner disconnected.",
+  "admin_monitor_no_permission": "You don't have permission to watch this session",
   "admin_monitor_attempt_force_submitted": "Attempt was force-submitted.",
   "admin_monitor_unknown_error": "Unknown error",
   "admin_monitor_ws_connection_failed": "WebSocket connection failed",

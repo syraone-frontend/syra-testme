@@ -1841,6 +1841,7 @@
   "admin_subscribers_already_in_list": "এই সাবস্ক্রাইবাররা ইতিমধ্যে তালিকায় আছে।",
   "admin_subscribers_empty_state": "ইমেইল ঠিকানা যোগ করলে সংরক্ষিত রিপোর্ট প্রাপক এখানে দেখা যাবে।",
   "admin_monitor_session_ended": "সেশন শেষ হয়েছে — শিক্ষার্থী সংযোগ বিচ্ছিন্ন।",
+  "admin_monitor_no_permission": "এই সেশনটি দেখার অনুমতি আপনার নেই",
   "admin_monitor_attempt_force_submitted": "প্রচেষ্টা জোরপূর্বক জমা দেওয়া হয়েছে।",
   "admin_monitor_unknown_error": "অজানা ত্রুটি",
   "admin_monitor_ws_connection_failed": "WebSocket সংযোগ ব্যর্থ",

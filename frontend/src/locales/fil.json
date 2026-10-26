@@ -1841,6 +1841,7 @@
   "admin_subscribers_already_in_list": "Nasa listahan na ang mga subscriber na ito.",
   "admin_subscribers_empty_state": "Lalabas dito ang mga recipient ng ulat kapag nagdagdag ka ng mga email address.",
   "admin_monitor_session_ended": "Natapos ang session — nadiskonekta ang mag-aaral.",
+  "admin_monitor_no_permission": "Wala kang pahintulot na panoorin ang session na ito",
   "admin_monitor_attempt_force_submitted": "Na-force-submit ang pagsubok.",
   "admin_monitor_unknown_error": "Hindi kilalang error",
   "admin_monitor_ws_connection_failed": "Nabigo ang WebSocket connection",

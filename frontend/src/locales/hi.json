@@ -1841,6 +1841,7 @@
   "admin_subscribers_already_in_list": "ये सदस्य पहले से सूची में हैं।",
   "admin_subscribers_empty_state": "ईमेल पते जोड़ने पर सहेजे गए रिपोर्ट प्राप्तकर्ता यहाँ दिखाई देंगे।",
   "admin_monitor_session_ended": "सत्र समाप्त — शिक्षार्थी डिस्कनेक्ट हो गया।",
+  "admin_monitor_no_permission": "आपके पास यह सत्र देखने की अनुमति नहीं है",
   "admin_monitor_attempt_force_submitted": "प्रयास बलपूर्वक जमा किया गया।",
   "admin_monitor_unknown_error": "अज्ञात त्रुटि",
   "admin_monitor_ws_connection_failed": "WebSocket कनेक्शन विफल",
