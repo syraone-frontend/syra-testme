@@ -420,6 +420,18 @@ describe('AttemptResult page', () => {
       expect(screen.getByText('No pass mark set')).toBeTruthy()
     })
 
+    it('shows a readable status label instead of the raw enum', async () => {
+      getAttempt.mockResolvedValue({
+        data: { id: 'attempt-1', exam_id: 'exam-1', test_title: 'Biology Quiz', status: 'GRADED', score: 80, started_at: '2026-03-05T10:00:00Z', submitted_at: '2026-03-05T10:20:00Z' },
+      })
+      getTest.mockResolvedValue({ data: { id: 'exam-1', title: 'Biology Quiz', settings: {}, passing_score: 60 } })
+      renderResult()
+
+      await waitFor(() => expect(screen.getByTestId('result-score-ring')).toBeTruthy())
+      expect(screen.getByText('Graded')).toBeTruthy()
+      expect(screen.queryByText('GRADED')).toBeNull()
+    })
+
     it('hides the score for a learner when show_score_report is off', async () => {
       getTest.mockResolvedValue({ data: { id: 'exam-1', title: 'Biology Quiz', settings: { show_score_report: false }, passing_score: 60 } })
       renderResult()

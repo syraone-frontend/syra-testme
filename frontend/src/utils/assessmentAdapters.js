@@ -55,6 +55,13 @@ export function isAttemptCompletedStatus(status) {
   return COMPLETED_STATUSES.has(status)
 }
 
+export function attemptStatusLabel(status, t) {
+  if (!status) return ''
+  const key = `status_${String(status).toLowerCase()}`
+  const label = t(key)
+  return label && label !== key ? label : String(status).replace('_', ' ')
+}
+
 export function normalizeAttempt(attempt) {
   if (!attempt) return attempt
   return {

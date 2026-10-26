@@ -81,4 +81,20 @@ describe('Home page', () => {
     await waitFor(() => expect(screen.getByText(/Dashboard data is temporarily unavailable/i)).toBeTruthy())
     expect(screen.getAllByRole('link', { name: 'Browse Tests' })[0]).toBeTruthy()
   })
+
+  it('labels the completion stat Submitted', async () => {
+    apiGet.mockReset()
+    apiGet.mockResolvedValue({
+      data: { total_exams: 3, total_attempts: 4, completed_attempts: 2, in_progress_attempts: 1, best_score: 92.5, upcoming_count: 0, upcoming_schedules: [] },
+    })
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Home />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(screen.getAllByText('Submitted').length).toBeGreaterThan(0))
+    expect(screen.queryByText('Completion')).toBeNull()
+  })
 })

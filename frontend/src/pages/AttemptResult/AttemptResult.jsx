@@ -13,7 +13,7 @@ import api from '../../services/api'
 import useLanguage from '../../hooks/useLanguage'
 import useAuth from '../../hooks/useAuth'
 import Skeleton from '../../components/Skeleton/Skeleton'
-import { normalizeAttempt, normalizeTest } from '../../utils/assessmentAdapters'
+import { attemptStatusLabel, normalizeAttempt, normalizeTest } from '../../utils/assessmentAdapters'
 import { readBlobErrorMessage } from '../../utils/httpErrors'
 import { translateEventType, translateSeverity } from '../../utils/proctoringLabels'
 import styles from './AttemptResult.module.scss'
@@ -586,7 +586,7 @@ export default function AttemptResult() {
               <div className={styles.pendingReviewLabel}>{t('duration')}</div>
             </div>
             <div className={styles.proctoringCard}>
-              <div className={styles.pendingReviewValue}>{attempt.status?.replace('_', ' ')}</div>
+              <div className={styles.pendingReviewValue}>{attemptStatusLabel(attempt.status, t)}</div>
               <div className={styles.pendingReviewLabel}>{t('status')}</div>
             </div>
           </div>
@@ -662,7 +662,7 @@ export default function AttemptResult() {
             </div>
             <div className={styles.stat}>
               <span className={styles.statIconEl}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>
-              <div className={styles.statVal}>{attempt.status?.replace('_', ' ')}</div>
+              <div className={styles.statVal}>{attemptStatusLabel(attempt.status, t)}</div>
               <div className={styles.statLbl}>{t('status')}</div>
             </div>
             {canDownloadCert && (
