@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { isTerminalRefreshError, markRefreshError } from '../utils/authRefresh'
+import { readRetryAfterSeconds } from '../utils/rateLimit'
 
 const STORAGE_KEY = 'syra_tokens'
 const rawBase = import.meta.env.VITE_API_BASE_URL || '/api/'
@@ -241,6 +242,15 @@ function resolveApiUrl(path) {
   return new URL(path, new URL(baseURL, window.location.origin)).toString()
 }
 
+function readLanguageHeaders() {
+  try {
+    const lang = localStorage.getItem('syra_lang')
+    return lang ? { 'Accept-Language': lang } : {}
+  } catch {
+    return {}
+  }
+}
+
 async function refreshAccessToken() {
   const stored = readTokens()
   if (!stored?.refresh_token) {
@@ -254,7 +264,7 @@ async function refreshAccessToken() {
     const { data } = await axios.post(
       refreshUrl,
       { refresh_token: stored.refresh_token },
-      { timeout: 5000 },
+      { timeout: 5000, headers: readLanguageHeaders() },
     )
     if (!data?.access_token) {
       throw markRefreshError(new Error('Missing refreshed access token'), { terminal: false })
@@ -288,6 +298,10 @@ api.interceptors.request.use((config) => {
   if (tokens?.access_token) {
     config.headers.Authorization = `Bearer ${tokens.access_token}`
   }
+  const language = readLanguageHeaders()['Accept-Language']
+  if (language) {
+    config.headers['Accept-Language'] = language
+  }
   return config
 })
 
@@ -310,6 +324,9 @@ api.interceptors.response.use(
     const url = String(original.url || '')
     const isAuthEndpoint = AUTH_ENDPOINTS.some((path) => url.includes(path))
     const detail = err.response?.data?.detail
+    err.isNetworkError = !err.response
+    err.isTimeout = !err.response && (err.code === 'ECONNABORTED' || /timeout/i.test(String(err.message || '')))
+    err.retryAfterSeconds = readRetryAfterSeconds(err)
 
     if (err.code === 'ERR_CANCELED' || axios.isCancel?.(err)) {
       err.isCanceled = true
@@ -317,8 +334,7 @@ api.interceptors.response.use(
     }
 
     if (!err.response) {
-      const timeout = err.code === 'ECONNABORTED' || /timeout/i.test(String(err.message || ''))
-      const message = timeout
+      const message = err.isTimeout
         ? 'The server took too long to respond. Please try again.'
         : 'Unable to reach the server. Check your connection and try again.'
       err.userMessage = message
