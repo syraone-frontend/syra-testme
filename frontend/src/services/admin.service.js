@@ -106,6 +106,7 @@ export const adminApi = {
   getAttempt: (id, opts) => api.get(`attempts/${id}`, opts),
   importAttempts: (rows) => api.post('attempts/import', rows),
   getAttemptEvents: (attemptId, opts) => api.get(`proctoring/${attemptId}/events`, opts),
+  getAttemptSummary: (id, opts) => api.get(`proctoring/${id}/summary`, opts),
   generateReport: (attemptId, { outputFormat = 'html', responseType } = {}) =>
     api.post(`proctoring/${attemptId}/generate-report`, null, {
       params: { output_format: outputFormat },
