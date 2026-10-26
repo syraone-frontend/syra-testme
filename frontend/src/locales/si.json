@@ -3112,6 +3112,7 @@
   "admin_candidates_missing_columns": "Missing required columns",
   "admin_candidates_imported": "Imported",
   "admin_candidates_results_successfully": "results successfully",
+  "admin_candidates_import_partial": "{{sent}} න් {{imported}} ආයාත කරන ලදී; {{skipped}} මඟ හැරිණි (නොදන්නා ඉගෙනුම්කරු, ඔබේ නොවන පරීක්ෂණය, හෝ 0-100 ට පිටත ලකුණු)",
   "admin_candidates_import_failed": "Import failed.",
   "admin_candidates_no_csv_rows": "No data rows found in CSV.",
   "admin_candidates_csv_parse_error": "Failed to parse CSV file.",

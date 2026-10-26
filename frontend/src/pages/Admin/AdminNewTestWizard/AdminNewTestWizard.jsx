@@ -947,7 +947,13 @@ export default function AdminNewTestWizard() {
       }
       return newId
     } catch (e) {
-      setQuestionInitError(t('admin_wizard_val_create_test_failed'))
+      const message = formatApiErrorMessage(e, t('admin_wizard_val_create_test_failed'))
+      setQuestionInitError(message)
+      if (e?.response?.status === 409) {
+        // Name conflict: show the message and the title field it refers to.
+        setPanelError(message)
+        startTransition(() => setStep(0))
+      }
       return null
     } finally {
       setSaving(false)
@@ -971,8 +977,9 @@ export default function AdminNewTestWizard() {
       autosavingRef.current = true
       try {
         await saveExamRef.current?.()
-      } catch {
-        setPanelError(t('admin_wizard_val_autosave_failed'))
+      } catch (e) {
+        setPanelError(e?.response ? formatApiErrorMessage(e, t('admin_wizard_val_autosave_failed')) : t('admin_wizard_val_autosave_failed'))
+        if (e?.response?.status === 409) goToStep(0)
       } finally {
         autosavingRef.current = false
       }
@@ -1012,6 +1019,7 @@ export default function AdminNewTestWizard() {
       } catch (e) {
         saveSucceeded = false
         setPanelError(formatApiErrorMessage(e, t('admin_wizard_val_save_failed')))
+        if (e?.response?.status === 409) goToStep(0)
       } finally {
         setSaving(false)
       }
@@ -1213,7 +1221,10 @@ export default function AdminNewTestWizard() {
         setExitingWizard(true)
       })
       navigate('/admin/tests', { replace: true, state: { bypassUnsavedChanges: true } })
-    } catch (e) { setPanelError(formatApiErrorMessage(e, t('admin_wizard_val_publish_failed'))) } finally { setSaving(false) }
+    } catch (e) {
+      setPanelError(formatApiErrorMessage(e, t('admin_wizard_val_publish_failed')))
+      if (e?.response?.status === 409) goToStep(0)
+    } finally { setSaving(false) }
   }
 
   const toggleDetector = (key) => {

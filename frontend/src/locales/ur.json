@@ -3125,6 +3125,7 @@
   "admin_candidates_missing_columns": "درکار کالمز غائب ہیں",
   "admin_candidates_imported": "درآمد شدہ",
   "admin_candidates_results_successfully": "نتائج کامیابی سے",
+  "admin_candidates_import_partial": "{{sent}} میں سے {{imported}} درآمد ہوئے؛ {{skipped}} چھوڑ دیے گئے (نامعلوم سیکھنے والا، ٹیسٹ آپ کا نہیں، یا اسکور 0-100 سے باہر)",
   "admin_candidates_import_failed": "درآمد ناکام ہوئی۔",
   "admin_candidates_no_csv_rows": "CSV میں کوئی ڈیٹا قطار نہیں ملی۔",
   "admin_candidates_csv_parse_error": "CSV فائل پارس کرنے میں ناکامی۔",

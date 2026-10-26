@@ -77,9 +77,17 @@ export default function AdminRolesPermissions() {
     setSaving(true)
     setNotice('')
     try {
-      await adminApi.updateSetting(KEY, JSON.stringify(canonical))
-      setPermissions(canonical)
-      setSavedPermissions(canonical)
+      const { data } = await adminApi.updateSetting(KEY, JSON.stringify(canonical))
+      // The backend merges missing defaults, so show the rows it stored.
+      let stored = canonical
+      try {
+        const parsed = canonicalizePermissionRows(JSON.parse(data?.value || '[]'))
+        if (parsed.length > 0) stored = parsed
+      } catch {
+        stored = canonical
+      }
+      setPermissions(stored)
+      setSavedPermissions(stored)
       setNotice(t('admin_roles_saved'))
       setNoticeType('success')
       setTimeout(() => setNotice(''), 3000)

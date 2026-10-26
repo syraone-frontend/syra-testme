@@ -3112,6 +3112,7 @@
   "admin_candidates_missing_columns": "Missing required columns",
   "admin_candidates_imported": "Imported",
   "admin_candidates_results_successfully": "results successfully",
+  "admin_candidates_import_partial": "{{sent}} मध्ये {{imported}} आयात गरियो; {{skipped}} छोडियो (अज्ञात सिकारु, तपाईंको नभएको परीक्षा, वा 0-100 बाहिरको अंक)",
   "admin_candidates_import_failed": "Import failed.",
   "admin_candidates_no_csv_rows": "No data rows found in CSV.",
   "admin_candidates_csv_parse_error": "Failed to parse CSV file.",

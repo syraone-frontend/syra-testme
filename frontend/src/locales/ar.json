@@ -3133,6 +3133,7 @@
   "admin_candidates_missing_columns": "أعمدة مطلوبة مفقودة",
   "admin_candidates_imported": "تم الاستيراد",
   "admin_candidates_results_successfully": "نتائج بنجاح",
+  "admin_candidates_import_partial": "تم استيراد {{imported}} من {{sent}}؛ تم تخطي {{skipped}} (متعلم غير معروف، أو اختبار ليس لك، أو درجة خارج النطاق 0-100)",
   "admin_candidates_import_failed": "فشل الاستيراد.",
   "admin_candidates_no_csv_rows": "لم يتم العثور على صفوف بيانات في CSV.",
   "admin_candidates_csv_parse_error": "فشل تحليل ملف CSV.",

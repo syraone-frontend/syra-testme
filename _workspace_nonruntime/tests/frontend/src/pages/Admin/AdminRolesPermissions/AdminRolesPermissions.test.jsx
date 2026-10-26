@@ -1,6 +1,6 @@
 import React from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AdminRolesPermissions from './AdminRolesPermissions'
 
@@ -15,6 +15,10 @@ vi.mock('../../../services/admin.service', () => ({
 }))
 
 describe('AdminRolesPermissions', () => {
+  afterEach(() => {
+    cleanup()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     getSettingMock.mockResolvedValue({
@@ -59,5 +63,33 @@ describe('AdminRolesPermissions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
 
     await waitFor(() => expect(getSettingMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('restores 18 default rows including Proctoring Admin', async () => {
+    render(<AdminRolesPermissions />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(true))
+    expect(screen.queryByText('Proctoring Admin')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Defaults' }))
+
+    expect(screen.getByText('Proctoring Admin')).toBeTruthy()
+    expect(screen.getAllByRole('row').length - 1).toBe(18)
+  })
+
+  it('shows the rows the backend stored after saving', async () => {
+    const stored = [
+      { feature: 'Manage Users', admin: true, instructor: true, learner: false },
+      { feature: 'Assign Schedules', admin: true, instructor: false, learner: false },
+      { feature: 'proctoring.admin', admin: true, instructor: false, learner: false },
+    ]
+    updateSettingMock.mockResolvedValue({ data: { value: JSON.stringify(stored) } })
+    render(<AdminRolesPermissions />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(true))
+
+    fireEvent.click(screen.getAllByRole('checkbox')[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.getByText('Proctoring Admin')).toBeTruthy())
+    expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(true)
   })
 })

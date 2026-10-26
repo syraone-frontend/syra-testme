@@ -28,6 +28,7 @@ export const DEFAULT_PERMISSION_ROWS = [
   { feature: 'View Audit Log', admin: true, instructor: false, learner: false },
   { feature: 'Manage Roles', admin: true, instructor: false, learner: false },
   { feature: 'System Settings', admin: true, instructor: false, learner: false },
+  { feature: 'proctoring.admin', admin: true, instructor: false, learner: false },
 ]
 
 export function canonicalizePermissionRows(rows) {

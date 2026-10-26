@@ -3228,6 +3228,7 @@
   "admin_candidates_missing_columns": "Missing required columns",
   "admin_candidates_imported": "Imported",
   "admin_candidates_results_successfully": "results successfully",
+  "admin_candidates_import_partial": "Imported {{imported}} of {{sent}}; {{skipped}} skipped (unknown learner, test not yours, or score outside 0-100)",
   "admin_candidates_import_failed": "Import failed.",
   "admin_candidates_no_csv_rows": "No data rows found in CSV.",
   "admin_candidates_csv_parse_error": "Failed to parse CSV file.",

@@ -3112,6 +3112,7 @@
   "admin_candidates_missing_columns": "Missing required columns",
   "admin_candidates_imported": "Imported",
   "admin_candidates_results_successfully": "results successfully",
+  "admin_candidates_import_partial": "{{sent}} টির মধ্যে {{imported}} টি আমদানি হয়েছে; {{skipped}} টি বাদ গেছে (অজানা শিক্ষার্থী, পরীক্ষা আপনার নয়, বা স্কোর 0-100 এর বাইরে)",
   "admin_candidates_import_failed": "Import failed.",
   "admin_candidates_no_csv_rows": "No data rows found in CSV.",
   "admin_candidates_csv_parse_error": "Failed to parse CSV file.",
