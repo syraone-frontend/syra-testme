@@ -11,10 +11,15 @@ import {
 import { getTestQuestions, getTest } from '../../services/test.service'
 import api from '../../services/api'
 import useLanguage from '../../hooks/useLanguage'
+import useAuth from '../../hooks/useAuth'
+import Skeleton from '../../components/Skeleton/Skeleton'
 import { normalizeAttempt, normalizeTest } from '../../utils/assessmentAdapters'
 import { readBlobErrorMessage } from '../../utils/httpErrors'
 import { translateEventType, translateSeverity } from '../../utils/proctoringLabels'
 import styles from './AttemptResult.module.scss'
+
+const RECORDINGS_POLL_INTERVAL_MS = 10000
+const RECORDINGS_POLL_WINDOW_MS = 10 * 60 * 1000
 
 function formatAnswerValue(value) {
   if (value == null || value === '') return '-'
@@ -64,11 +69,15 @@ export default function AttemptResult() {
   const navigate = useNavigate()
   const location = useLocation()
   const { t } = useLanguage()
+  const { user } = useAuth() || {}
   const [attempt, setAttempt] = useState(null)
   const [questions, setQuestions] = useState([])
   const [answers, setAnswers] = useState([])
   const [proctoringSummary, setProctoringSummary] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [detailsLoading, setDetailsLoading] = useState(false)
+  const [examLoaded, setExamLoaded] = useState(false)
+  const [recordingsPolling, setRecordingsPolling] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [detailWarning, setDetailWarning] = useState('')
   const [proctoringSummaryError, setProctoringSummaryError] = useState('')
@@ -103,6 +112,8 @@ export default function AttemptResult() {
       setAnswers([])
       setProctoringSummary(null)
       setExam(null)
+      setExamLoaded(false)
+      setDetailsLoading(false)
       setLoadError(t('result_invalid_link'))
       setLoading(false)
       return
@@ -115,6 +126,8 @@ export default function AttemptResult() {
       setAnswers([])
       setProctoringSummary(null)
       setExam(null)
+      setExamLoaded(false)
+      setDetailsLoading(true)
       setLoading(false)
       const [qRes, aRes, exRes, eventsRes] = await Promise.allSettled([
         getTestQuestions(att.exam_id),
@@ -140,10 +153,13 @@ export default function AttemptResult() {
 
       if (exRes.status === 'fulfilled') {
         setExam(normalizeTest(exRes.value.data || null))
+        setExamLoaded(true)
       } else {
         setExam(null)
+        setExamLoaded(false)
         failed.push('test')
       }
+      setDetailsLoading(false)
 
       if (eventsRes?.status === 'fulfilled') {
         setProctoringSummary(eventsRes.value.data || null)
@@ -163,6 +179,8 @@ export default function AttemptResult() {
       setAnswers([])
       setProctoringSummary(null)
       setExam(null)
+      setExamLoaded(false)
+      setDetailsLoading(false)
       setLoadError(e.response?.data?.detail || t('result_failed_to_load'))
     } finally {
       setLoading(false)
@@ -172,6 +190,39 @@ export default function AttemptResult() {
   useEffect(() => {
     void loadResult()
   }, [id])
+
+  const pollSaved = Number(proctoringSummary?.saved_recordings || 0)
+  const pollExpected = Number(proctoringSummary?.expected_recordings || 0)
+  const recordingsPending = pollExpected > 0 && pollSaved < pollExpected
+  const pollStatus = String(attempt?.status || '').toUpperCase()
+  const pollSubmittedAt = attempt?.submitted_at
+
+  // Recordings upload in the background after submit, so refresh only the summary until they land (or 10 min pass).
+  useEffect(() => {
+    if (!id || !recordingsPending || !pollSubmittedAt || pollStatus === 'IN_PROGRESS') return undefined
+    const remainingMs = new Date(pollSubmittedAt).getTime() + RECORDINGS_POLL_WINDOW_MS - Date.now()
+    if (!(remainingMs > 0)) return undefined
+    let cancelled = false
+    setRecordingsPolling(true)
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await getAttemptProctoringSummary(id)
+        if (!cancelled) setProctoringSummary(res.data || null)
+      } catch {
+        // keep the last known summary; the next tick tries again
+      }
+    }, RECORDINGS_POLL_INTERVAL_MS)
+    const windowEnd = window.setTimeout(() => {
+      window.clearInterval(timer)
+      if (!cancelled) setRecordingsPolling(false)
+    }, remainingMs)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      window.clearTimeout(windowEnd)
+      setRecordingsPolling(false)
+    }
+  }, [id, recordingsPending, pollSubmittedAt, pollStatus])
 
   if (loading) return <div className={styles.loading}>{t('result_loading')}</div>
   if (loadError) {
@@ -186,7 +237,8 @@ export default function AttemptResult() {
 
   const score = attempt.score ?? 0
   const passingScore = exam?.passing_score ?? null
-  const passed = passingScore === null || score >= passingScore
+  // null = the test has no pass mark, so there is no verdict to show
+  const passed = passingScore === null ? null : score >= passingScore
   const totalQ = questions.length
   const correctCount = answers.filter(a => a.is_correct).length
   const incorrectCount = answers.filter(a => a.is_correct === false).length
@@ -194,7 +246,6 @@ export default function AttemptResult() {
   const circumference = 2 * Math.PI * 62
   const offset = circumference - (score / 100) * circumference
   const examSettings = exam?.settings || {}
-  const showScoreReport = examSettings.show_score_report !== false
   const showAnswerReview = Boolean(examSettings.show_answer_review)
   const showCorrectAnswers = Boolean(examSettings.show_correct_answers)
   const pendingManualReview = attempt.pending_manual_review ?? (attempt.status === 'SUBMITTED' && attempt.score == null)
@@ -212,6 +263,8 @@ export default function AttemptResult() {
   const certificateBlockReason = CERT_BLOCK_KEYS[rawBlockReason] ? t(CERT_BLOCK_KEYS[rawBlockReason]) : rawBlockReason
   const searchParams = new URLSearchParams(location.search)
   const openedFromManageTest = searchParams.get('from') === 'manage-test'
+  const isStaff = openedFromManageTest || ['ADMIN', 'INSTRUCTOR'].includes(user?.role)
+  const showScoreReport = isStaff || examSettings.show_score_report !== false
   const returnTestId = searchParams.get('testId')
   const returnTab = searchParams.get('tab') || 'candidates'
   const savedRecordings = Number(proctoringSummary?.saved_recordings || 0)
@@ -220,7 +273,7 @@ export default function AttemptResult() {
   const seriousAlerts = Number(proctoringSummary?.serious_alerts || 0)
   const riskScore = Number(proctoringSummary?.risk_score || 0)
   const recentViolations = Array.isArray(proctoringSummary?.recent_events) ? proctoringSummary.recent_events : []
-  const hasProctoringData = savedRecordings > 0 || totalAlerts > 0
+  const hasProctoringData = expectedRecordings > 0 || savedRecordings > 0 || totalAlerts > 0
   const answeredCount = answers.filter((answer) => hasAnswerValue(answer.answer)).length
 
   const formatDuration = () => {
@@ -281,7 +334,7 @@ export default function AttemptResult() {
     : null
   const canShowAnswerReview = openedFromManageTest || (showAnswerReview && !pendingManualReview)
   const gradeLabel = (() => {
-    if (!passed) return t('result_grade_fail')
+    if (passed === false) return t('result_grade_fail')
     if (passingScore == null) {
       if (score === 0 && pendingManualReview) return t('result_grade_pending_review')
       if (score === 0) return t('result_grade_completed')
@@ -462,15 +515,6 @@ export default function AttemptResult() {
           </p>
         </div>
         <div className={styles.headerActions}>
-          {attemptInProgress && (
-            <button
-              type="button"
-              className={styles.reportPrimaryBtn}
-              onClick={() => navigate(`/attempts/${id}/take`, { state: { testId: attempt.exam_id } })}
-            >
-              {t('attempts_resume_attempt')}
-            </button>
-          )}
           <button
             type="button"
             className={styles.reportSecondaryBtn}
@@ -509,7 +553,20 @@ export default function AttemptResult() {
       {reviewError && <div className={styles.errorBanner}>{reviewError}</div>}
       {reviewNotice && <div className={styles.contextBanner}><div className={styles.contextText}>{reviewNotice}</div></div>}
 
-      {pendingManualReview && (
+      {attemptInProgress && (
+        <div className={styles.pendingReviewCard}>
+          <div className={styles.pendingReviewTitle}>{t('result_in_progress_title')}</div>
+          <button
+            type="button"
+            className={styles.reportPrimaryBtn}
+            onClick={() => navigate(`/attempts/${id}/take`, { state: { testId: attempt.exam_id } })}
+          >
+            {t('attempts_resume_attempt')}
+          </button>
+        </div>
+      )}
+
+      {pendingManualReview && !attemptInProgress && (
         <div className={styles.pendingReviewCard}>
           <div className={styles.pendingReviewTitle}>{t('result_awaiting_review')}</div>
           <div className={styles.pendingReviewText}>
@@ -546,19 +603,25 @@ export default function AttemptResult() {
         </div>
       )}
 
-      {!pendingManualReview && showScoreReport && (
-        <div className={`${styles.scoreHero} ${passed ? styles.scoreHeroPass : styles.scoreHeroFail}`}>
+      {!pendingManualReview && !attemptInProgress && showScoreReport && detailsLoading && (
+        <div className={styles.scoreSkeleton} data-testid="result-score-skeleton">
+          <Skeleton variant="card" />
+        </div>
+      )}
+
+      {!pendingManualReview && !attemptInProgress && showScoreReport && !detailsLoading && examLoaded && (
+        <div className={`${styles.scoreHero} ${passed === null ? styles.scoreHeroNeutral : passed ? styles.scoreHeroPass : styles.scoreHeroFail}`}>
           <div className={styles.scoreSection}>
-            <span className={`${styles.passFailBadge} ${passed ? styles.passFailBadgePass : styles.passFailBadgeFail}`}>
-              {passed ? `✓ ${t('passed')}` : `✗ ${t('failed')}`}
+            <span className={`${styles.passFailBadge} ${passed === null ? styles.passFailBadgeNeutral : passed ? styles.passFailBadgePass : styles.passFailBadgeFail}`}>
+              {passed === null ? t('result_no_pass_mark') : passed ? `✓ ${t('passed')}` : `✗ ${t('failed')}`}
             </span>
-            <div className={`${styles.scoreRing} ${passed ? styles.scoreRingPass : styles.scoreRingFail}`}>
+            <div className={`${styles.scoreRing} ${passed === null ? styles.scoreRingNeutral : passed ? styles.scoreRingPass : styles.scoreRingFail}`} data-testid="result-score-ring">
               <svg width="160" height="160" viewBox="0 0 160 160">
                 <circle cx="80" cy="80" r="62" fill="none" stroke="var(--color-border)" strokeWidth="12" />
                 <circle
                   cx="80" cy="80" r="62"
                   fill="none"
-                  stroke={passed ? 'var(--color-success)' : 'var(--color-danger)'}
+                  stroke={passed === null ? 'var(--color-primary)' : passed ? 'var(--color-success)' : 'var(--color-danger)'}
                   strokeWidth="12"
                   strokeDasharray={circumference}
                   strokeDashoffset={offset}
@@ -644,6 +707,7 @@ export default function AttemptResult() {
                   {expectedRecordings > 0 ? `${savedRecordings}/${expectedRecordings}` : savedRecordings}
                 </div>
                 <div className={styles.proctoringLabel}>{t('result_saved_recordings')}</div>
+                {recordingsPolling && <div className={styles.proctoringHint}>{t('result_recordings_processing')}</div>}
               </div>
               <div className={styles.proctoringCard}>
                 <div className={styles.proctoringValue}>{totalAlerts}</div>

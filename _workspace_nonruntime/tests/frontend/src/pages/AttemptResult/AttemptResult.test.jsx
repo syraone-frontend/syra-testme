@@ -1,5 +1,5 @@
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
@@ -28,6 +28,11 @@ vi.mock('../../services/test.service', () => ({
   getTest: (...args) => getTest(...args),
 }))
 
+let mockUser = { id: 'u1', role: 'LEARNER' }
+vi.mock('../../hooks/useAuth', () => ({
+  default: () => ({ user: mockUser }),
+}))
+
 vi.mock('../../services/api', () => ({
   default: {
     get: vi.fn(),
@@ -48,6 +53,7 @@ function renderResult(initialEntry = '/attempts/attempt-1') {
 describe('AttemptResult page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockUser = { id: 'u1', role: 'LEARNER' }
     window.open = vi.fn(() => ({
       closed: false,
       document: {
@@ -105,6 +111,7 @@ describe('AttemptResult page', () => {
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
   })
 
   it('keeps the result summary visible when secondary review data fails', async () => {
@@ -372,5 +379,170 @@ describe('AttemptResult page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Finalize review/i }))
     await waitFor(() => expect(finalizeAttemptReview).toHaveBeenCalledWith('attempt-1'))
     expect(screen.getByText(/Attempt review finalized and score published/)).toBeTruthy()
+  })
+
+  describe('verdict gating', () => {
+    beforeEach(() => {
+      getTestQuestions.mockResolvedValue({ data: [] })
+      getAttemptAnswers.mockResolvedValue({ data: [] })
+    })
+
+    it('shows a skeleton and no verdict while the test settings are still loading', async () => {
+      getTest.mockReturnValue(new Promise(() => {}))
+      renderResult()
+
+      await waitFor(() => expect(screen.getByText('Biology Quiz')).toBeTruthy())
+      expect(screen.getByTestId('result-score-skeleton')).toBeTruthy()
+      expect(screen.queryByText(/Passed/)).toBeNull()
+      expect(screen.queryByTestId('result-score-ring')).toBeNull()
+    })
+
+    it('shows no verdict and a warning when the test settings fail to load', async () => {
+      getTest.mockRejectedValue(new Error('test down'))
+      renderResult()
+
+      await waitFor(() => expect(screen.getByText('Some details could not be loaded. Try again to see the full review.')).toBeTruthy())
+      expect(screen.queryByText(/Passed/)).toBeNull()
+      expect(screen.queryByTestId('result-score-ring')).toBeNull()
+      expect(screen.queryByTestId('result-score-skeleton')).toBeNull()
+    })
+
+    it('does not call a 0 score Passed when the test has no pass mark', async () => {
+      getAttempt.mockResolvedValue({
+        data: { id: 'attempt-1', exam_id: 'exam-1', test_title: 'Biology Quiz', status: 'GRADED', score: 0, started_at: '2026-03-05T10:00:00Z', submitted_at: '2026-03-05T10:20:00Z' },
+      })
+      getTest.mockResolvedValue({ data: { id: 'exam-1', title: 'Biology Quiz', settings: {}, passing_score: null } })
+      renderResult()
+
+      await waitFor(() => expect(screen.getByTestId('result-score-ring')).toBeTruthy())
+      expect(screen.queryByText(/Passed/)).toBeNull()
+      expect(screen.queryByText(/Failed/)).toBeNull()
+      expect(screen.getByText('No pass mark set')).toBeTruthy()
+    })
+
+    it('hides the score for a learner when show_score_report is off', async () => {
+      getTest.mockResolvedValue({ data: { id: 'exam-1', title: 'Biology Quiz', settings: { show_score_report: false }, passing_score: 60 } })
+      renderResult()
+
+      await waitFor(() => expect(getTest).toHaveBeenCalled())
+      await waitFor(() => expect(screen.queryByTestId('result-score-skeleton')).toBeNull())
+      expect(screen.queryByTestId('result-score-ring')).toBeNull()
+    })
+
+    it('still shows the score on show_score_report off tests to staff', async () => {
+      getTest.mockResolvedValue({ data: { id: 'exam-1', title: 'Biology Quiz', settings: { show_score_report: false }, passing_score: 60 } })
+      mockUser = { id: 'a1', role: 'ADMIN' }
+      renderResult()
+      await waitFor(() => expect(screen.getByTestId('result-score-ring')).toBeTruthy())
+      cleanup()
+
+      mockUser = { id: 'i1', role: 'INSTRUCTOR' }
+      renderResult()
+      await waitFor(() => expect(screen.getByTestId('result-score-ring')).toBeTruthy())
+      cleanup()
+
+      mockUser = { id: 'u1', role: 'LEARNER' }
+      renderResult('/attempts/attempt-1?from=manage-test&testId=test-1&tab=candidates')
+      await waitFor(() => expect(screen.getByTestId('result-score-ring')).toBeTruthy())
+    })
+
+    it('shows an in-progress card and no score for an unsubmitted attempt', async () => {
+      getAttempt.mockResolvedValue({
+        data: { id: 'attempt-1', exam_id: 'exam-1', test_title: 'Biology Quiz', status: 'IN_PROGRESS', score: null, started_at: '2026-03-05T10:00:00Z', submitted_at: null },
+      })
+      render(
+        <MemoryRouter initialEntries={['/attempts/attempt-1']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <Routes>
+            <Route path="/attempts/:id" element={<AttemptResult />} />
+            <Route path="/attempts/:id/take" element={<div>Take exam route</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+
+      await waitFor(() => expect(screen.getByText('Attempt still in progress')).toBeTruthy())
+      expect(screen.queryByTestId('result-score-ring')).toBeNull()
+      expect(screen.queryByText(/Passed/)).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+      await waitFor(() => expect(screen.getByText('Take exam route')).toBeTruthy())
+    })
+  })
+
+  describe('recording upload refresh', () => {
+    const NOW = new Date('2026-03-05T12:00:00Z')
+    const HINT = 'Recordings are still being processed…'
+    const summary = (saved) => ({
+      data: { saved_recordings: saved, expected_recordings: 2, total_events: 0, serious_alerts: 0, risk_score: 0, recent_events: [] },
+    })
+    const submittedAttempt = (submittedAt) => ({
+      data: { id: 'attempt-1', exam_id: 'exam-1', test_title: 'Biology Quiz', status: 'SUBMITTED', score: 75, started_at: '2026-03-05T11:00:00Z', submitted_at: submittedAt },
+    })
+    const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const advance = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(NOW)
+      getTestQuestions.mockResolvedValue({ data: [] })
+      getAttemptAnswers.mockResolvedValue({ data: [] })
+    })
+
+    it('shows 0/2 with a hint, then 2/2 after a poll, and stops polling', async () => {
+      getAttempt.mockResolvedValue(submittedAttempt(NOW.toISOString()))
+      getAttemptProctoringSummary.mockResolvedValueOnce(summary(0)).mockResolvedValue(summary(2))
+      renderResult()
+      await flush()
+
+      expect(screen.getByText('0/2')).toBeTruthy()
+      expect(screen.queryByText('No proctoring data recorded for this attempt.')).toBeNull()
+      expect(screen.getByText(HINT)).toBeTruthy()
+      expect(getAttemptProctoringSummary).toHaveBeenCalledTimes(1)
+
+      await advance(10000)
+      expect(screen.getByText('2/2')).toBeTruthy()
+      expect(screen.queryByText(HINT)).toBeNull()
+      expect(getAttemptProctoringSummary).toHaveBeenCalledTimes(2)
+      expect(getAttempt).toHaveBeenCalledTimes(1)
+
+      await advance(60000)
+      expect(getAttemptProctoringSummary).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not poll when the attempt was submitted more than 10 minutes ago', async () => {
+      getAttempt.mockResolvedValue(submittedAttempt(new Date(NOW.getTime() - 11 * 60 * 1000).toISOString()))
+      getAttemptProctoringSummary.mockResolvedValue(summary(0))
+      renderResult()
+      await flush()
+
+      expect(screen.getByText('0/2')).toBeTruthy()
+      expect(screen.queryByText(HINT)).toBeNull()
+      await advance(60000)
+      expect(getAttemptProctoringSummary).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops polling and drops the hint when the 10 minute window ends', async () => {
+      getAttempt.mockResolvedValue(submittedAttempt(new Date(NOW.getTime() - 9 * 60 * 1000 - 30000).toISOString()))
+      getAttemptProctoringSummary.mockResolvedValue(summary(0))
+      renderResult()
+      await flush()
+      expect(screen.getByText(HINT)).toBeTruthy()
+
+      await advance(40000)
+      expect(screen.queryByText(HINT)).toBeNull()
+      const callsAtEnd = getAttemptProctoringSummary.mock.calls.length
+      await advance(60000)
+      expect(getAttemptProctoringSummary).toHaveBeenCalledTimes(callsAtEnd)
+    })
+
+    it('makes no further calls after unmount', async () => {
+      getAttempt.mockResolvedValue(submittedAttempt(NOW.toISOString()))
+      getAttemptProctoringSummary.mockResolvedValue(summary(0))
+      const { unmount } = renderResult()
+      await flush()
+      expect(getAttemptProctoringSummary).toHaveBeenCalledTimes(1)
+
+      unmount()
+      await advance(120000)
+      expect(getAttemptProctoringSummary).toHaveBeenCalledTimes(1)
+    })
   })
 })
