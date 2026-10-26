@@ -817,6 +817,8 @@
   "proctor_upload_retrying": "እንደገና በመሞከር ላይ ({{current}}/{{total}})",
   "proctor_upload_processing_background": "ተሰቅሏል፣ ከበስተጀርባ በማስኬድ ላይ",
   "proctor_paused_title": "ሙከራዎ በፈተና አስተዳዳሪዎ ለጊዜው ቆሟል።",
+  "proctor_paused_timer_running": "ፈተናዎ ለጊዜው ቆሟል። ሰዓቱ መቁጠሩን ይቀጥላል።",
+  "proctor_time_up_unsaved": "ጊዜው አልፏል። ከማብቂያው ሰዓት በኋላ የተሰጡ መልሶች ሊቀመጡ አይችሉም።",
   "proctor_screen_share_required": "ስክሪን ማጋራት ያስፈልጋል",
   "proctor_screen_share_message": "ይህ ፈተና በፈተናው ጊዜ ሙሉ ስክሪንዎን ማጋራት ያስፈልገዋል። ስክሪንዎ ይመዘገባል እና ይከታተላል።",
   "proctor_requesting_screen": "ስክሪን ማጋራት በመጠየቅ ላይ...",

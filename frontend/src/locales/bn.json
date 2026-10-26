@@ -817,6 +817,8 @@
   "proctor_upload_retrying": "আবার চেষ্টা করা হচ্ছে ({{current}}/{{total}})",
   "proctor_upload_processing_background": "আপলোড হয়েছে, ব্যাকগ্রাউন্ডে প্রক্রিয়া চলছে",
   "proctor_paused_title": "আপনার পরীক্ষা প্রশাসক আপনার প্রচেষ্টা সাময়িকভাবে থামিয়েছেন।",
+  "proctor_paused_timer_running": "আপনার পরীক্ষা বিরতিতে আছে। টাইমার চলতে থাকবে।",
+  "proctor_time_up_unsaved": "সময় শেষ। সময়সীমার পরে দেওয়া উত্তর সংরক্ষণ করা যাবে না।",
   "proctor_screen_share_required": "স্ক্রিন শেয়ারিং প্রয়োজন",
   "proctor_screen_share_message": "এই পরীক্ষার জন্য পরীক্ষার সময়কাল জুড়ে আপনার সম্পূর্ণ স্ক্রিন শেয়ার করতে হবে। আপনার স্ক্রিন রেকর্ড ও মনিটর করা হবে।",
   "proctor_requesting_screen": "স্ক্রিন শেয়ারের অনুরোধ হচ্ছে...",

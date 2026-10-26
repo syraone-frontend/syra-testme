@@ -825,6 +825,8 @@
   "proctor_upload_retrying": "إعادة المحاولة ({{current}}/{{total}})",
   "proctor_upload_processing_background": "تم الرفع، وتجري المعالجة في الخلفية",
   "proctor_paused_title": "أوقف مسؤول الاختبار محاولتك مؤقتًا.",
+  "proctor_paused_timer_running": "اختبارك متوقف مؤقتًا. المؤقت مستمر في العد.",
+  "proctor_time_up_unsaved": "انتهى الوقت. لا يمكن حفظ الإجابات بعد الموعد النهائي.",
   "proctor_screen_share_required": "مشاركة الشاشة مطلوبة",
   "proctor_screen_share_message": "يتطلب هذا الاختبار مشاركة شاشتك بالكامل طوال مدته. سيتم تسجيل شاشتك.",
   "proctor_requesting_screen": "جاري طلب مشاركة الشاشة...",

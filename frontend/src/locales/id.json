@@ -817,6 +817,8 @@
   "proctor_upload_retrying": "Mencoba lagi ({{current}}/{{total}})",
   "proctor_upload_processing_background": "Terunggah, diproses di latar belakang",
   "proctor_paused_title": "Percobaan Anda dijeda oleh administrator tes Anda.",
+  "proctor_paused_timer_running": "Ujian Anda dijeda. Waktu tetap berjalan.",
+  "proctor_time_up_unsaved": "Waktu habis. Jawaban setelah batas waktu tidak dapat disimpan.",
   "proctor_screen_share_required": "Berbagi Layar Diperlukan",
   "proctor_screen_share_message": "Tes ini mengharuskan Anda berbagi seluruh layar selama ujian. Layar Anda akan direkam dan dipantau.",
   "proctor_requesting_screen": "Meminta berbagi layar...",

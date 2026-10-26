@@ -826,6 +826,8 @@
   "proctor_upload_retrying": "Retrying ({{current}}/{{total}})",
   "proctor_upload_processing_background": "Uploaded, processing in background",
   "proctor_paused_title": "Your attempt has been paused by your test administrator.",
+  "proctor_paused_timer_running": "Your exam is paused. The timer keeps running.",
+  "proctor_time_up_unsaved": "Time is up. Answers given after the deadline cannot be saved.",
   "proctor_screen_share_required": "Screen Sharing Required",
   "proctor_screen_share_message": "This test requires full-screen sharing throughout the exam. Your screen will be recorded.",
   "proctor_requesting_screen": "Requesting screen share...",

@@ -817,6 +817,8 @@
   "proctor_upload_retrying": "නැවත උත්සාහ කරමින් ({{current}}/{{total}})",
   "proctor_upload_processing_background": "උඩුගත කළා, පසුබිමින් සකසමින් පවතී",
   "proctor_paused_title": "ඔබේ පරීක්ෂණ පරිපාලක විසින් ඔබේ උත්සාහය තාවකාලිකව නවතා ඇත.",
+  "proctor_paused_timer_running": "ඔබේ විභාගය නවතා ඇත. කාල ගණකය දිගටම ක්‍රියාත්මක වේ.",
+  "proctor_time_up_unsaved": "කාලය අවසන්. නියමිත කාලයෙන් පසු දුන් පිළිතුරු සුරැකිය නොහැක.",
   "proctor_screen_share_required": "තිර බෙදාගැනීම අවශ්‍යයි",
   "proctor_screen_share_message": "මෙම පරීක්ෂණයට විභාග කාලය පුරා ඔබේ සම්පූර්ණ තිරය බෙදා ගැනීම අවශ්‍යයි. ඔබේ තිරය පටිගත කර අධීක්ෂණය කෙරේ.",
   "proctor_requesting_screen": "තිර බෙදාගැනීම ඉල්ලමින්...",

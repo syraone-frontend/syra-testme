@@ -817,6 +817,8 @@
   "proctor_upload_retrying": "Sinusubukang muli ({{current}}/{{total}})",
   "proctor_upload_processing_background": "Na-upload na, pinoproseso sa background",
   "proctor_paused_title": "Pansamantalang itinigil ng iyong test administrator ang iyong attempt.",
+  "proctor_paused_timer_running": "Naka-pause ang iyong exam. Patuloy na tumatakbo ang timer.",
+  "proctor_time_up_unsaved": "Tapos na ang oras. Hindi na mase-save ang mga sagot pagkatapos ng deadline.",
   "proctor_screen_share_required": "Kailangan ang Screen Sharing",
   "proctor_screen_share_message": "Kailangan mong i-share ang buong screen mo sa buong tagal ng exam. Ire-record at mamo-monitor ang iyong screen.",
   "proctor_requesting_screen": "Humihiling ng screen share...",

@@ -817,6 +817,8 @@
   "proctor_upload_retrying": "फेरि प्रयास गर्दै ({{current}}/{{total}})",
   "proctor_upload_processing_background": "अपलोड भयो, पृष्ठभूमिमा प्रशोधन हुँदैछ",
   "proctor_paused_title": "तपाईंको परीक्षा प्रशासकले तपाईंको प्रयास अस्थायी रूपमा रोक्नुभएको छ।",
+  "proctor_paused_timer_running": "तपाईंको परीक्षा रोकिएको छ। टाइमर चलिरहन्छ।",
+  "proctor_time_up_unsaved": "समय सकियो। अन्तिम समयपछि दिइएका उत्तरहरू सुरक्षित गर्न सकिँदैन।",
   "proctor_screen_share_required": "स्क्रिन साझेदारी आवश्यक छ",
   "proctor_screen_share_message": "यो परीक्षाको लागि परीक्षा अवधिभर तपाईंको पूरा स्क्रिन साझा गर्नुपर्छ। तपाईंको स्क्रिन रेकर्ड र निगरानी गरिनेछ।",
   "proctor_requesting_screen": "स्क्रिन साझेदारी अनुरोध गर्दैछ...",

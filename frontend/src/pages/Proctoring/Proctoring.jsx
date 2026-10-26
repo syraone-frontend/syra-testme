@@ -17,6 +17,7 @@ import { normalizeQuestion, normalizeTest } from '../../utils/assessmentAdapters
 import { getJourneyRequirements, normalizeProctoringConfig } from '../../utils/proctoringRequirements'
 import { requestEntireScreenShare, ENTIRE_SCREEN_REQUIRED } from '../../utils/screenCapture'
 import { consumeScreenStream } from '../../utils/screenShareState'
+import { computeTimeLeft, serverOffsetFromDateHeader } from '../../utils/examTimer'
 import { buildHub, sectionStatus } from './sectionNavigation'
 import useLanguage from '../../hooks/useLanguage'
 import styles from './Proctoring.module.scss'
@@ -60,6 +61,8 @@ const VIDEO_UPLOAD_MAX_TRIES = 5
 const VIDEO_UPLOAD_UNAVAILABLE_TRIES = 2
 const VIDEO_JOB_POLL_INTERVAL_MS = 4000
 const VIDEO_JOB_POLL_TIMEOUT_MS = 120000
+const TIMER_TICK_MS = 1000
+const PAUSED_POLL_INTERVAL_MS = 5000
 
 function clampUploadPercent(value) {
   const numeric = Number(value)
@@ -146,7 +149,14 @@ function hasAnswerValue(value) {
   return value != null
 }
 
-function useAutoSave(attemptId, t, delay = 2000) {
+function isConflict(error) {
+  return Number(error?.response?.status) === 409
+}
+
+// onConflict runs once per batch when the server refuses a save with 409 (time
+// limit passed, attempt paused or already submitted). It resolves to 'closed'
+// when no answer can be saved any more; anything else keeps the answers pending.
+function useAutoSave(attemptId, t, onConflict, delay = 2000) {
   const pending = useRef({})
   const timer = useRef(null)
   const saveGeneration = useRef(0)
@@ -167,14 +177,22 @@ function useAutoSave(attemptId, t, delay = 2000) {
       const doSave = async () => {
         const failedEntries = {}
         let hadFailure = false
+        let hadConflict = false
         setSaveState('saving')
         for (const [qId, ans] of Object.entries(entries)) {
           try {
             await submitAnswer(attemptId, qId, serializeAnswer(ans))
-          } catch {
+          } catch (error) {
             failedEntries[qId] = ans
             hadFailure = true
+            if (isConflict(error)) hadConflict = true
           }
+        }
+        if (hadConflict && (await onConflict?.()) === 'closed') {
+          // The attempt is closed: these answers can never be saved, so stop retrying them.
+          setSaveState('error')
+          setSaveError(t('proctor_time_up_unsaved'))
+          return
         }
         // If flush() ran while we were saving, put unsaved entries back for
         // flush to pick up instead of silently discarding them.
@@ -195,7 +213,7 @@ function useAutoSave(attemptId, t, delay = 2000) {
       }
       inflightPromise.current = doSave().finally(() => { inflightPromise.current = null })
     }, delay)
-  }, [attemptId, delay, t])
+  }, [attemptId, delay, onConflict, t])
 
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current)
@@ -213,14 +231,22 @@ function useAutoSave(attemptId, t, delay = 2000) {
       pending.current = {}
       const failedEntries = {}
       let hadFailure = false
+      let hadConflict = false
       setSaveState('saving')
       for (const [qId, ans] of Object.entries(entries)) {
         try {
           await submitAnswer(attemptId, qId, serializeAnswer(ans))
-        } catch {
+        } catch (error) {
           failedEntries[qId] = ans
           hadFailure = true
+          if (isConflict(error)) hadConflict = true
         }
+      }
+      if (hadConflict && (await onConflict?.()) === 'closed') {
+        // Nothing more can be saved; the submit can go ahead without these answers.
+        setSaveState('error')
+        setSaveError(t('proctor_time_up_unsaved'))
+        return
       }
       if (hadFailure) {
         pending.current = { ...failedEntries, ...pending.current }
@@ -231,7 +257,7 @@ function useAutoSave(attemptId, t, delay = 2000) {
     }
     setSaveState('saved')
     setLastSavedAt(new Date())
-  }, [attemptId, t])
+  }, [attemptId, onConflict, t])
 
   useEffect(() => {
     return () => {
@@ -305,13 +331,54 @@ export default function Proctoring() {
   const [screenShareGateLoading, setScreenShareGateLoading] = useState(false)
   const screenStreamCleanupRef = useRef(null)
   const isMountedRef = useRef(true)
+  // Countdown anchored to the server: deadline = started_at + time limit, and the
+  // server clock offset from the getAttempt Date header (N1d).
+  const deadlineMsRef = useRef(null)
+  const serverOffsetMsRef = useRef(0)
+  // Set once the time-up auto-submit was requested. A pause clears it, so the
+  // request is made again when the attempt resumes (the timer keeps running, N1g).
+  const timeUpHandledRef = useRef(false)
+  const runSubmissionFlowRef = useRef(null)
 
-  const { save, flush, saveState, lastSavedAt, saveError } = useAutoSave(attemptId, t)
+  const syncTimeLeft = useCallback(() => {
+    if (deadlineMsRef.current == null) return
+    setTimeLeft(computeTimeLeft(deadlineMsRef.current, serverOffsetMsRef.current, Date.now()))
+  }, [])
+
+  // A save was refused with 409: ask the server whether the attempt is closed
+  // (submitted, or past its deadline) or paused.
+  const handleSaveConflict = useCallback(async () => {
+    let current
+    try {
+      current = (await getAttempt(attemptId)).data
+    } catch {
+      return null
+    }
+    if (!isMountedRef.current) return null
+    const currentStatus = String(current?.status || '').toUpperCase()
+    if (currentStatus === 'SUBMITTED' || currentStatus === 'GRADED') {
+      // Closed on the server: finish the submit flow (recordings, result page).
+      void runSubmissionFlowRef.current?.({ skipFlush: true })
+      return 'closed'
+    }
+    if (current?.paused === true) {
+      setPaused(true)
+      return 'paused'
+    }
+    if (deadlineMsRef.current != null
+      && computeTimeLeft(deadlineMsRef.current, serverOffsetMsRef.current, Date.now()) === 0) {
+      // Past the deadline: the countdown reaching 0 starts the auto-submit.
+      syncTimeLeft()
+      return 'closed'
+    }
+    return null
+  }, [attemptId, syncTimeLeft])
+
+  const { save, flush, saveState, lastSavedAt, saveError } = useAutoSave(attemptId, t, handleSaveConflict)
   const cameraRecordingRef = useRef(createRecordingController('camera'))
   const screenRecordingRef = useRef(createRecordingController('screen'))
   const wsWarnedRef = useRef(false)
   const lastToastBlursRef = useRef(0)
-  const timerExpiredRef = useRef(false)
   const submittedRef = useRef(false)
   const submittingRef = useRef(false)
   const proctorNoticeCooldownRef = useRef(new Map())
@@ -410,6 +477,7 @@ export default function Proctoring() {
       try {
         const attemptRes = await getAttempt(attemptId)
         const att = attemptRes.data
+        const serverOffsetMs = serverOffsetFromDateHeader(attemptRes.headers?.date, Date.now())
         // If the attempt was already submitted (e.g. forced_submit from proctoring),
         // redirect to the result page immediately instead of showing the exam UI.
         const attStatus = String(att.status || '').toUpperCase()
@@ -450,11 +518,14 @@ export default function Proctoring() {
           setAnswers({})
           setRestoreWarning(t('proctor_restore_warning'))
         }
-        if (ex.time_limit_minutes) {
-          const started = new Date(att.started_at).getTime()
-          const limit = ex.time_limit_minutes * 60
-          const elapsed = Math.floor((Date.now() - started) / 1000)
-          setTimeLeft(Math.max(0, limit - elapsed))
+        setPaused(att.paused === true)
+        const limitMinutes = Number(ex.time_limit_minutes ?? att.test_time_limit ?? att.exam_time_limit)
+        const startedMs = Date.parse(att.started_at)
+        if (limitMinutes > 0 && Number.isFinite(startedMs)) {
+          serverOffsetMsRef.current = serverOffsetMs
+          deadlineMsRef.current = startedMs + limitMinutes * 60000
+          // Already 0 when the page opens after the deadline: the time-up effect submits.
+          syncTimeLeft()
         }
       } catch (e) {
         if (!cancelled) {
@@ -675,7 +746,7 @@ export default function Proctoring() {
   }, [handleViolation])
 
   const handleAnswer = (questionId, answer) => {
-    if (submitting || autoSubmitState) return
+    if (submitting || autoSubmitState || paused) return
     setShowSubmitConfirm(false)
     setAnswers(prev => ({ ...prev, [questionId]: answer }))
     save(questionId, answer)
@@ -1158,7 +1229,7 @@ export default function Proctoring() {
   }, [])
 
   const handleSubmitRequest = () => {
-    if (submitting || autoSubmitState) return
+    if (submitting || autoSubmitState || paused) return
     setShowSubmitConfirm(true)
   }
 
@@ -1281,6 +1352,8 @@ export default function Proctoring() {
     await finishUploadsAndShowResult()
   }, [exam?.id, finalizeAttemptSubmission, finishUploadsAndShowResult, flush, showAttemptRemoved, startAutoSubmitCountdown, t])
 
+  useEffect(() => { runSubmissionFlowRef.current = runSubmissionFlow }, [runSubmissionFlow])
+
   const handleSubmit = useCallback(async () => {
     void runSubmissionFlow()
   }, [runSubmissionFlow])
@@ -1299,6 +1372,11 @@ export default function Proctoring() {
     recordingsUnsavedRef.current = false
     navigate(`/attempts/${attemptId}`)
   }, [attemptId, navigate])
+
+  // The proctoring WebSocket reports the attempt is paused (N1e).
+  const handleProctorPaused = useCallback(() => {
+    if (!submittedRef.current) setPaused(true)
+  }, [])
 
   const handleForcedSubmit = useCallback((detail) => {
     const event = normalizeProctoringAlert({
@@ -1436,31 +1514,72 @@ export default function Proctoring() {
     window.setTimeout(() => { screenShareLossHandledRef.current = false }, 8000)
   }, [loading, proctorCfg.screen_capture, screenStream, sendBrowserViolation, submitting])
 
-  // Countdown timer
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Countdown timer: recomputed from the wall clock on every tick, and again when
+  // the tab becomes visible or focused, so a throttled tab never lags behind.
+  const timerRunning = timeLeft !== null
   useEffect(() => {
-    if (timeLeft === null || timeLeft <= 0) return
-    const id = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev <= 1) {
-          clearInterval(id)
-          timerExpiredRef.current = true
-          return 0
-        }
-        return prev - 1
-      })
-    }, 1000)
-    return () => clearInterval(id)
-  }, [timeLeft === null || timeLeft <= 0]) // only re-run when starting/stopping
+    if (!timerRunning) return undefined
+    const id = setInterval(syncTimeLeft, TIMER_TICK_MS)
+    document.addEventListener('visibilitychange', syncTimeLeft)
+    window.addEventListener('focus', syncTimeLeft)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', syncTimeLeft)
+      window.removeEventListener('focus', syncTimeLeft)
+    }
+  }, [syncTimeLeft, timerRunning])
 
   useEffect(() => {
-    if (timeLeft !== 0 || !timerExpiredRef.current) return
-    timerExpiredRef.current = false
+    if (paused) timeUpHandledRef.current = false
+  }, [paused])
+
+  // Time is up: auto-submit once. While paused the server refuses a submit, so
+  // this waits for the resume (or fires at load when the deadline already passed).
+  useEffect(() => {
+    if (timeLeft !== 0 || paused || timeUpHandledRef.current) return
+    timeUpHandledRef.current = true
     startAutoSubmitCountdown(t('proctor_time_up'))
-  }, [startAutoSubmitCountdown, timeLeft])
+  }, [paused, startAutoSubmitCountdown, timeLeft])
+
+  // While paused, poll the attempt until the administrator resumes it (N1e).
+  useEffect(() => {
+    if (!paused || !attemptId) return undefined
+    let cancelled = false
+    let inFlight = false
+    const id = setInterval(async () => {
+      if (inFlight) return
+      inFlight = true
+      try {
+        const res = await getAttempt(attemptId)
+        if (cancelled) return
+        const current = res.data
+        const currentStatus = String(current?.status || '').toUpperCase()
+        if (currentStatus === 'SUBMITTED' || currentStatus === 'GRADED') {
+          // Ended while paused: finish the submit flow (recordings, result page).
+          setPaused(false)
+          void runSubmissionFlowRef.current?.({ skipFlush: true })
+        } else if (current?.paused === false) {
+          // Resumed: re-sync the countdown with the server clock.
+          const offsetMs = serverOffsetFromDateHeader(res.headers?.date, Date.now())
+          if (offsetMs) serverOffsetMsRef.current = offsetMs
+          syncTimeLeft()
+          setPaused(false)
+        }
+      } catch (e) {
+        if (!cancelled && e?.response?.status === 404) showAttemptRemoved(exam?.id)
+      } finally {
+        inFlight = false
+      }
+    }, PAUSED_POLL_INTERVAL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [attemptId, exam?.id, paused, showAttemptRemoved, syncTimeLeft])
 
   useEffect(() => {
-    if (!autoSubmitState || autoSubmitState.secondsLeft <= 0 || submittingRef.current) return undefined
+    // The auto-submit countdown holds while paused and continues after the resume.
+    if (!autoSubmitState || autoSubmitState.secondsLeft <= 0 || submittingRef.current || paused) return undefined
     const timeoutId = window.setTimeout(() => {
       setAutoSubmitState((current) => {
         if (!current) return null
@@ -1471,13 +1590,13 @@ export default function Proctoring() {
       })
     }, 1000)
     return () => window.clearTimeout(timeoutId)
-  }, [autoSubmitState])
+  }, [autoSubmitState, paused])
 
   useEffect(() => {
-    if (!autoSubmitState || autoSubmitState.secondsLeft !== 0) return
+    if (!autoSubmitState || autoSubmitState.secondsLeft !== 0 || paused) return
     setAutoSubmitState(null)
     void runSubmissionFlow()
-  }, [autoSubmitState, runSubmissionFlow])
+  }, [autoSubmitState, paused, runSubmissionFlow])
 
   const formatTime = (secs) => {
     if (secs === null) return '--:--'
@@ -2079,6 +2198,8 @@ export default function Proctoring() {
   const currentQ = questions[currentIdx]
   const currentQType = currentQ?.question_type || 'TEXT'
   const interactionLocked = submitting || Boolean(autoSubmitState) || fullscreenLost
+  // While paused the learner can still move between questions, but not answer or submit.
+  const answersLocked = interactionLocked || paused
   // When the hub is active, navigation is scoped to the active section. We map
   // between the flat `currentIdx` (index into the whole `questions` array, which
   // answer-saving/timing rely on) and the position of that question WITHIN the
@@ -2119,6 +2240,7 @@ export default function Proctoring() {
           initialScreenStream={screenStream}
           onViolation={handleViolation}
           onForcedSubmit={handleForcedSubmit}
+          onPaused={handleProctorPaused}
           onStreamReady={setCameraStream}
           onScreenStreamReady={setScreenStream}
           onRegisterScreenShareRequest={registerScreenShareRequest}
@@ -2139,7 +2261,10 @@ export default function Proctoring() {
   )
 
   const pausedBannerNode = paused ? (
-    <div className={styles.warningBanner} role="alert">{t('proctor_paused_title')}</div>
+    <div className={styles.warningBanner} role="alert">
+      <div>{t('proctor_paused_title')}</div>
+      <div>{t('proctor_paused_timer_running')}</div>
+    </div>
   ) : null
   // Submit was refused because the identity check is missing: offer it.
   const identityCheckNode = identityCheckNeeded && exam?.id ? (
@@ -2290,7 +2415,7 @@ export default function Proctoring() {
                 type="button"
                 className={styles.btnSubmit}
                 onClick={handleSubmitRequest}
-                disabled={interactionLocked || (sequential && !allSectionsFinished)}
+                disabled={answersLocked || (sequential && !allSectionsFinished)}
               >
                 {submitting ? t('proctor_submitting') : t('proctor_submit_test')}
               </button>
@@ -2315,7 +2440,7 @@ export default function Proctoring() {
                   <button type="button" className={styles.btnNav} onClick={() => setShowSubmitConfirm(false)} disabled={submitting}>
                     {t('proctor_keep_reviewing')}
                   </button>
-                  <button type="button" className={styles.btnSubmit} onClick={handleSubmit} disabled={submitting}>
+                  <button type="button" className={styles.btnSubmit} onClick={handleSubmit} disabled={submitting || paused}>
                     {submitting ? (submitPhase.includes('Submitting') ? t('proctor_submitting') : t('saving')) : t('proctor_confirm_submit')}
                   </button>
                 </div>
@@ -2436,7 +2561,7 @@ export default function Proctoring() {
               <div className={styles.autoSubmitTitle}>{t('proctor_auto_submitting_in')} {formatTime(autoSubmitState.secondsLeft)}</div>
               <div className={styles.autoSubmitBody}>{autoSubmitState.detail}</div>
             </div>
-            <button type="button" className={styles.btnSubmit} onClick={handleSubmit} disabled={submitting}>
+            <button type="button" className={styles.btnSubmit} onClick={handleSubmit} disabled={submitting || paused}>
               {t('proctor_submit_now')}
             </button>
           </div>
@@ -2534,7 +2659,7 @@ export default function Proctoring() {
                         type="radio"
                         name={`q-${currentQ.id}`}
                         checked={selected}
-                        disabled={interactionLocked}
+                        disabled={answersLocked}
                         readOnly
                       />
                       <span>{currentQType === 'TRUEFALSE' ? letter : `${letter}. ${opt}`}</span>
@@ -2559,7 +2684,7 @@ export default function Proctoring() {
                         type="checkbox"
                         name={`q-${currentQ.id}-${oi}`}
                         checked={selected}
-                        disabled={interactionLocked}
+                        disabled={answersLocked}
                         onChange={(e) => {
                           const next = new Set(current)
                           if (e.target.checked) next.add(letter); else next.delete(letter)
@@ -2576,7 +2701,7 @@ export default function Proctoring() {
                 className={styles.textAnswer}
                 placeholder={t('proctor_type_answer')}
                 value={answers[currentQ.id] || ''}
-                disabled={interactionLocked}
+                disabled={answersLocked}
                 onChange={e => handleAnswer(currentQ.id, e.target.value)}
               />
             )}
@@ -2607,7 +2732,7 @@ export default function Proctoring() {
                   <button type="button" className={styles.btnNav} onClick={() => setShowSubmitConfirm(false)} disabled={submitting}>
                     {t('proctor_keep_reviewing')}
                   </button>
-                  <button type="button" className={styles.btnSubmit} onClick={handleSubmit} disabled={submitting}>
+                  <button type="button" className={styles.btnSubmit} onClick={handleSubmit} disabled={submitting || paused}>
                     {submitting ? (submitPhase.includes('Submitting') ? t('proctor_submitting') : t('saving')) : t('proctor_confirm_submit')}
                   </button>
                 </div>
@@ -2633,8 +2758,8 @@ export default function Proctoring() {
                   <motion.button
                     type="button"
                     className={styles.btnSubmit}
-                    onClick={() => { if (!interactionLocked) finishSection() }}
-                    disabled={interactionLocked}
+                    onClick={() => { if (!answersLocked) finishSection() }}
+                    disabled={answersLocked}
                     whileTap={{ scale: 0.97 }}
                   >
                     {t('proctor_finish_section')}
@@ -2673,7 +2798,7 @@ export default function Proctoring() {
                   type="button"
                   className={styles.btnSubmit}
                   onClick={handleSubmitRequest}
-                  disabled={interactionLocked}
+                  disabled={answersLocked}
                   aria-label={showSubmitConfirm ? t('proctor_review_summary_aria') : t('proctor_review_submit_aria')}
                   whileTap={{ scale: submitting ? 1 : 0.97 }}
                 >
