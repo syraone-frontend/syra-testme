@@ -8,6 +8,7 @@ import { normalizeTest } from '../../utils/assessmentAdapters'
 import { getJourneyRequirements } from '../../utils/proctoringRequirements'
 import { clearAttemptId, setAttemptId } from '../../utils/attemptSession'
 import { readTestAccessError } from '../../utils/testAccessError'
+import { isValidIdToken } from '../../utils/idToken'
 import useLanguage from '../../hooks/useLanguage'
 import styles from './VerifyIdentityPage.module.scss'
 
@@ -39,14 +40,16 @@ export default function VerifyIdentityPage() {
     ID_IMAGE_TOO_SIMILAR_TO_SELFIE: t('verify_reason_id_too_similar'),
     ID_CAPTURE_LOOKS_LIKE_SELFIE: t('verify_reason_id_looks_selfie'),
     ID_DOCUMENT_NOT_DETECTED: t('verify_reason_id_not_detected'),
+    IDENTITY_NOT_MATCHED: t('verify_reason_identity_not_matched'),
   }
 
-  const toReasonText = (reason) => REASON_MESSAGES[reason] || reason
+  const toReasonText = (reason) => REASON_MESSAGES[reason] || t('verify_reason_unknown')
 
   const videoRef = useRef(null)
   const canvasRef = useRef(document.createElement('canvas'))
   const streamRef = useRef(null)
   const idInputRef = useRef(null)
+  const idNumberRef = useRef(null)
   const pickerExitedFullscreenRef = useRef(false)
   const [selfie, setSelfie] = useState(null)
   const [idPhoto, setIdPhoto] = useState(null)
@@ -59,12 +62,28 @@ export default function VerifyIdentityPage() {
   const [requirements, setRequirements] = useState(getJourneyRequirements({}))
   const [loadingConfig, setLoadingConfig] = useState(true)
   const [photoRetryNeeded, setPhotoRetryNeeded] = useState(false)
+  // Set once the checks ask for a typed ID number; stays until the learner retakes or re-uploads.
+  const [needsManualId, setNeedsManualId] = useState(false)
+  const [typedIdRejected, setTypedIdRejected] = useState(false)
   const [configResolved, setConfigResolved] = useState(false)
   const [fullscreenActive, setFullscreenActive] = useState(Boolean(document.fullscreenElement))
   const [fullscreenResumeNeeded, setFullscreenResumeNeeded] = useState(false)
   const [cameraReady, setCameraReady] = useState(false)
   // When screen capture is required, defer fullscreen to the exam page
   const fullscreenRequiredHere = requirements.fullscreenRequired && !requirements.screenRequired
+
+  const idNumberInvalid = Boolean(idNumber.trim()) && !isValidIdToken(idNumber)
+  const idFieldError = idNumberInvalid || (needsManualId && !idNumber.trim())
+
+  // The two ID reasons describe the same fix, so they collapse into one bullet.
+  const ID_REASONS = ['ID_TEXT_MISSING_OR_INVALID', 'OCR_UNAVAILABLE_AND_MANUAL_ID_REQUIRED']
+  const idReason = failureReasons.find((reason) => ID_REASONS.includes(reason))
+  const visibleReasons = failureReasons.filter((reason) => !ID_REASONS.includes(reason))
+  if (idReason) visibleReasons.push(idReason)
+  const idReasonText = (reason) => {
+    if (typedIdRejected && reason === 'ID_TEXT_MISSING_OR_INVALID') return t('verify_reason_id_text_invalid')
+    return toReasonText(reason)
+  }
 
   const requirementCards = [
     {
@@ -86,8 +105,8 @@ export default function VerifyIdentityPage() {
     },
     {
       label: t('verify_id_number_label'),
-      value: idNumber.trim() ? t('verify_entered_manually') : t('verify_auto_detection'),
-      helper: idNumber.trim() ? t('verify_id_typed_helper') : t('verify_id_auto_helper'),
+      value: idNumber.trim() ? t('verify_entered_manually') : needsManualId ? t('required') : t('verify_auto_detection'),
+      helper: idNumber.trim() ? t('verify_id_typed_helper') : needsManualId ? t('verify_id_number_required') : t('verify_id_auto_helper'),
     },
   ]
 
@@ -238,6 +257,7 @@ export default function VerifyIdentityPage() {
     canvas.getContext('2d').drawImage(video, 0, 0)
     setIdPhoto(canvas.toDataURL('image/jpeg', 0.9))
     setError('')
+    setPhotoRetryNeeded(false)
   }
 
   const readFileAsDataUrl = (file) => new Promise((resolve, reject) => {
@@ -264,6 +284,8 @@ export default function VerifyIdentityPage() {
       setFailureReasons([])
       setResult(null)
       setPhotoRetryNeeded(false)
+      setNeedsManualId(false)
+      setTypedIdRejected(false)
     } catch {
       setError(t('verify_load_id_error'))
     }
@@ -275,6 +297,8 @@ export default function VerifyIdentityPage() {
     setResult(null)
     setFailureReasons([])
     setPhotoRetryNeeded(false)
+    setNeedsManualId(false)
+    setTypedIdRejected(false)
     setError('')
     startCamera()
   }
@@ -298,7 +322,18 @@ export default function VerifyIdentityPage() {
       setError(t('verify_return_fullscreen'))
       return
     }
+    if (idNumberInvalid) {
+      focusIdNumber()
+      return
+    }
     await submitPrecheck({ retried: false })
+  }
+
+  const focusIdNumber = () => {
+    const input = idNumberRef.current
+    if (!input) return
+    input.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    input.focus()
   }
 
   // Error text for failures that are not specific to one request; null means "use the server detail".
@@ -340,7 +375,7 @@ export default function VerifyIdentityPage() {
         mic_ok: flags.mic_ok ?? !requirements.micRequired,
         cam_ok: flags.cam_ok ?? Boolean(selfie),
         fs_ok: !fullscreenRequiredHere || Boolean(document.fullscreenElement),
-        id_text: idNumber || undefined,
+        id_text: idNumber.trim() || undefined,
         test_pass: false,
       }
       const { data } = await precheckAttempt(attemptId, payload)
@@ -349,6 +384,10 @@ export default function VerifyIdentityPage() {
         const reasons = Array.isArray(data.failure_reasons) ? data.failure_reasons : []
         setFailureReasons(reasons)
         setError(t('verify_verification_failed'))
+        const idRequested = reasons.some((reason) => ID_REASONS.includes(reason))
+        setNeedsManualId(idRequested)
+        setTypedIdRejected(Boolean(payload.id_text) && reasons.includes('ID_TEXT_MISSING_OR_INVALID'))
+        if (idRequested) focusIdNumber()
         return
       }
       if (streamRef.current) streamRef.current.getTracks().forEach((track) => track.stop())
@@ -417,8 +456,8 @@ export default function VerifyIdentityPage() {
         )}
         {failureReasons.length > 0 && (
           <ul className={styles.reasonList}>
-            {failureReasons.map((reason) => (
-              <li key={reason}>{toReasonText(reason)}</li>
+            {visibleReasons.map((reason) => (
+              <li key={reason}>{idReasonText(reason)}</li>
             ))}
           </ul>
         )}
@@ -494,17 +533,20 @@ export default function VerifyIdentityPage() {
               <div className={styles.captureChecklist}>
                 <div className={`${styles.captureState} ${selfie ? styles.captureStateReady : ''}`}>{t('verify_selfie_label')} {selfie ? t('verify_ready') : t('verify_missing')}</div>
                 <div className={`${styles.captureState} ${idPhoto ? styles.captureStateReady : ''}`}>{t('verify_id_image_label')} {idPhoto ? t('verify_ready') : t('verify_missing')}</div>
-                <div className={`${styles.captureState} ${idNumber.trim() ? styles.captureStateReady : ''}`}>{t('verify_manual_id_label')} {idNumber.trim() ? t('verify_provided') : t('verify_optional_label')}</div>
+                <div className={`${styles.captureState} ${idNumber.trim() ? styles.captureStateReady : ''}`}>{t('verify_manual_id_label')} {idNumber.trim() ? t('verify_provided') : needsManualId ? t('required') : t('verify_optional_label')}</div>
               </div>
               <div className={styles.formRow}>
                 <label className={styles.label} htmlFor="identity-id-number">{t('verify_id_number_label')}</label>
                 <input
                   id="identity-id-number"
-                  className={styles.input}
+                  ref={idNumberRef}
+                  className={`${styles.input} ${idFieldError ? styles.inputError : ''}`}
                   placeholder={t('verify_id_placeholder')}
                   value={idNumber}
+                  aria-invalid={idFieldError}
                   onChange={(e) => setIdNumber(e.target.value)}
                 />
+                {idNumberInvalid && <p className={styles.fieldError}>{t('verify_id_number_invalid_hint')}</p>}
                 <p className={styles.helper}>{t('verify_id_manual_hint')}</p>
               </div>
               <div className={styles.photoActions}>

@@ -312,6 +312,16 @@
   padding: 0.7rem 0.8rem;
 }
 
+.inputError {
+  border-color: var(--color-danger);
+}
+
+.fieldError {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--color-danger-text-muted);
+}
+
 .helper {
   margin: 0;
   font-size: 0.82rem;

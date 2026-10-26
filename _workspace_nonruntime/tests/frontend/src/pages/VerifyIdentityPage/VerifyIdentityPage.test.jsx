@@ -278,5 +278,94 @@ describe('VerifyIdentityPage', () => {
       expect(sessionStorage.getItem('journey_start_error:test-1')).toBeNull()
       expect(screen.queryByTestId('location')).toBeNull()
     })
+
+    describe('reasons and manual ID entry', () => {
+      const idInput = (container) => container.querySelector('#identity-id-number')
+      const failWith = (...failure_reasons) => precheckAttempt.mockResolvedValue({ data: { all_pass: false, failure_reasons } })
+
+      async function ready() {
+        getTestMock.mockResolvedValue(identityConfig)
+        resolveAttempt.mockResolvedValue('attempt-1')
+        const view = renderPage()
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Upload ID image' }).disabled).toBe(false))
+        const video = view.container.querySelector('video')
+        Object.defineProperty(video, 'videoWidth', { configurable: true, value: 640 })
+        Object.defineProperty(video, 'videoHeight', { configurable: true, value: 480 })
+        fireEvent.loadedMetadata(video)
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Capture selfie from live camera' }).disabled).toBe(false))
+        fireEvent.click(screen.getByRole('button', { name: 'Capture selfie from live camera' }))
+        const file = new File(['x'], 'id.png', { type: 'image/png' })
+        fireEvent.change(view.container.querySelector('input[type="file"]'), { target: { files: [file] } })
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm & Continue' }).disabled).toBe(false))
+        return view
+      }
+
+      it('shows a localized sentence for IDENTITY_NOT_MATCHED', async () => {
+        await ready()
+        failWith('IDENTITY_NOT_MATCHED')
+        await confirmAndWaitForPrecheck()
+        await waitFor(() => expect(screen.getByText(/does not match your account/i)).toBeTruthy())
+        expect(screen.queryByText('IDENTITY_NOT_MATCHED')).toBeNull()
+      })
+
+      it('shows generic text, not the raw code, for an unknown reason', async () => {
+        await ready()
+        failWith('SOMETHING_NEW')
+        await confirmAndWaitForPrecheck()
+        await waitFor(() => expect(screen.getByText(/could not complete the identity check/i)).toBeTruthy())
+        expect(screen.queryByText('SOMETHING_NEW')).toBeNull()
+      })
+
+      it('shows one bullet, requires and focuses the ID field when both ID reasons come back', async () => {
+        const { container } = await ready()
+        failWith('ID_TEXT_MISSING_OR_INVALID', 'OCR_UNAVAILABLE_AND_MANUAL_ID_REQUIRED')
+        await confirmAndWaitForPrecheck()
+        await waitFor(() => expect(screen.getByText(/could not read the ID number/i)).toBeTruthy())
+        expect(container.querySelectorAll('ul li')).toHaveLength(1)
+        expect(document.activeElement).toBe(idInput(container))
+        expect(screen.getByText(/Manual ID Required/)).toBeTruthy()
+        expect(screen.queryByText(/Manual ID optional/)).toBeNull()
+        expect(screen.queryByText('Automatic detection')).toBeNull()
+        expect(idInput(container).getAttribute('aria-invalid')).toBe('true')
+      })
+
+      it('shows the inline hint for a short ID and sends no request', async () => {
+        const { container } = await ready()
+        fireEvent.change(idInput(container), { target: { value: '12345' } })
+        expect(screen.getByText(/at least 4 digits/i)).toBeTruthy()
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm & Continue' }))
+        await Promise.resolve()
+        expect(precheckAttempt).not.toHaveBeenCalled()
+        expect(resolveAttempt).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(idInput(container))
+      })
+
+      it('sends a valid typed ID as id_text', async () => {
+        const { container } = await ready()
+        precheckAttempt.mockResolvedValue({ data: { all_pass: true } })
+        fireEvent.change(idInput(container), { target: { value: 'A1234567' } })
+        await confirmAndWaitForPrecheck()
+        expect(precheckAttempt.mock.calls[0][1].id_text).toBe('A1234567')
+      })
+
+      it('says the typed ID is not valid when it is rejected again', async () => {
+        const { container } = await ready()
+        failWith('ID_TEXT_MISSING_OR_INVALID')
+        fireEvent.change(idInput(container), { target: { value: 'A1234567' } })
+        await confirmAndWaitForPrecheck()
+        await waitFor(() => expect(screen.getByText(/The ID number you typed is not valid/)).toBeTruthy())
+        expect(screen.queryByText(/could not read the ID number/i)).toBeNull()
+      })
+
+      it('clears the photo highlight when the ID is captured with the camera', async () => {
+        await ready()
+        precheckAttempt.mockRejectedValue({ response: { status: 400, data: { detail: 'Unable to read images' } } })
+        await confirmAndWaitForPrecheck()
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Upload ID image' }).className).toMatch(/Attention/))
+        fireEvent.click(screen.getByRole('button', { name: 'Capture ID photo from live camera' }))
+        expect(screen.getByRole('button', { name: 'Upload ID image' }).className).not.toMatch(/Attention/)
+        expect(screen.getByRole('button', { name: 'Retake identity photos' }).className).not.toMatch(/Attention/)
+      })
+    })
   })
 })
