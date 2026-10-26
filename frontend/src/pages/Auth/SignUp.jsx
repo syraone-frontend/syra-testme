@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { signup, signupStatus } from '../../services/auth.service'
 import useLanguage from '../../hooks/useLanguage'
+import useCooldown from '../../hooks/useCooldown'
+import { readRetryAfterSeconds } from '../../utils/rateLimit'
 import styles from './AuthPages.module.scss'
 
 export default function SignUp() {
@@ -14,6 +16,7 @@ export default function SignUp() {
   const [signupAllowed, setSignupAllowed] = useState(false)
   const [statusLoading, setStatusLoading] = useState(true)
   const [statusError, setStatusError] = useState('')
+  const { secondsLeft, start: startCooldown } = useCooldown()
 
   const loadSignupStatus = async () => {
     setStatusLoading(true)
@@ -35,7 +38,7 @@ export default function SignUp() {
 
   const submit = async (e) => {
     e.preventDefault()
-    if (statusLoading) return
+    if (statusLoading || secondsLeft > 0) return
     if (statusError) {
       setMsg(statusError)
       setIsError(true)
@@ -76,13 +79,18 @@ export default function SignUp() {
       setForm({ email: '', name: '', user_id: '', password: '', confirmPassword: '' })
       setTimeout(() => navigate('/login'), 2500)
     } catch (err) {
+      const retryAfter = err?.retryAfterSeconds ?? readRetryAfterSeconds(err)
+      if (retryAfter) {
+        startCooldown(retryAfter)
+        return
+      }
       setMsg(err.response?.data?.detail || t('signup_failed'))
       setIsError(true)
     } finally { setLoading(false) }
   }
 
   const requestFormSubmit = (event) => {
-    if (loading || statusLoading || !signupAllowed || statusError) return
+    if (loading || secondsLeft > 0 || statusLoading || !signupAllowed || statusError) return
     const form = event.currentTarget.form
     if (!form) return
     if (typeof form.requestSubmit === 'function') {
@@ -113,7 +121,8 @@ export default function SignUp() {
         {statusLoading && <div className={styles.info}>{t('signup_checking_availability')}</div>}
         {statusError && <div className={styles.error}>{statusError}</div>}
         {!statusLoading && !statusError && !signupAllowed && <div className={styles.error}>{t('signup_disabled')}</div>}
-        {msg && <div className={isError ? styles.error : styles.info}>{msg}</div>}
+        {secondsLeft > 0 && <div className={styles.error}>{t('auth_rate_limited', { seconds: secondsLeft })}</div>}
+        {secondsLeft === 0 && msg && <div className={isError ? styles.error : styles.info}>{msg}</div>}
         <div className={styles.formStack}>
           <label className={styles.fieldGroup}>
             <span className={styles.fieldLabel}>{t('signup_full_name')}</span>
@@ -142,7 +151,7 @@ export default function SignUp() {
           <div className={styles.helperTitle}>{t('signup_before_continue')}</div>
           <div className={styles.helperText}>{t('signup_helper_text')}</div>
         </div>
-        <button className={styles.btn} type="button" disabled={loading || !signupAllowed || statusLoading || Boolean(statusError)} onClick={requestFormSubmit}>{loading ? t('signup_creating') : t('signup_button')}</button>
+        <button className={styles.btn} type="button" disabled={loading || secondsLeft > 0 || !signupAllowed || statusLoading || Boolean(statusError)} onClick={requestFormSubmit}>{loading ? t('signup_creating') : t('signup_button')}</button>
         {(statusError || !signupAllowed) && (
           <button className={styles.secondaryBtn} type="button" onClick={() => void loadSignupStatus()} disabled={statusLoading || loading}>
             {statusLoading ? t('signup_checking') : t('signup_retry_check')}

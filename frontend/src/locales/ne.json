@@ -273,6 +273,7 @@
   "forgot_back_to": "फिर्ता",
   "forgot_success": "यदि इमेल अवस्थित छ भने, रिसेट लिङ्क पठाइएको छ।",
   "forgot_error": "रिसेट इमेल पठाउन त्रुटि",
+  "auth_rate_limited": "धेरै प्रयासहरू भए। {{seconds}} सेकेन्डपछि फेरि प्रयास गर्नुहोस्।",
   "change_pwd_title": "पासवर्ड परिवर्तन गर्नुहोस्",
   "change_pwd_current": "हालको पासवर्ड",
   "change_pwd_new": "नयाँ पासवर्ड",

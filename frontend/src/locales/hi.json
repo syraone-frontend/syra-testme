@@ -273,6 +273,7 @@
   "forgot_back_to": "वापस",
   "forgot_success": "यदि ईमेल मौजूद है, तो रीसेट लिंक भेज दिया गया है।",
   "forgot_error": "रीसेट ईमेल भेजने में त्रुटि",
+  "auth_rate_limited": "बहुत अधिक प्रयास। {{seconds}} सेकंड बाद फिर से प्रयास करें।",
   "change_pwd_title": "पासवर्ड बदलें",
   "change_pwd_current": "वर्तमान पासवर्ड",
   "change_pwd_new": "नया पासवर्ड",

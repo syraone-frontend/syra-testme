@@ -273,6 +273,7 @@
   "forgot_back_to": "Kembali ke",
   "forgot_success": "Jika email tersebut ada, tautan reset telah dikirim.",
   "forgot_error": "Gagal mengirim email reset",
+  "auth_rate_limited": "Terlalu banyak percobaan. Coba lagi dalam {{seconds}} dtk.",
   "change_pwd_title": "Ubah Kata Sandi",
   "change_pwd_current": "Kata sandi saat ini",
   "change_pwd_new": "Kata sandi baru",

@@ -273,6 +273,7 @@
   "forgot_back_to": "ተመለስ ወደ",
   "forgot_success": "ኢሜይሉ ካለ የዳግም ማስጀመሪያ ማገናኛ ተልኳል።",
   "forgot_error": "የዳግም ማስጀመሪያ ኢሜይል መላክ ላይ ስህተት",
+  "auth_rate_limited": "ብዙ ሙከራዎች። ከ{{seconds}} ሰከንድ በኋላ እንደገና ይሞክሩ።",
   "change_pwd_title": "የይለፍ ቃል ቀይር",
   "change_pwd_current": "የአሁኑ የይለፍ ቃል",
   "change_pwd_new": "አዲስ የይለፍ ቃል",

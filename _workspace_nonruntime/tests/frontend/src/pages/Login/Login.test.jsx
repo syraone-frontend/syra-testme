@@ -1,6 +1,6 @@
 import React from 'react'
 import axios from 'axios'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -155,5 +155,55 @@ describe('Login page', () => {
 
     expect(authLoginMock).toHaveBeenCalledWith(adminTokens)
     expect(navigateMock).toHaveBeenCalledWith('/admin/dashboard', { replace: true })
+  })
+
+  describe('rate limiting', () => {
+    const rateLimited = (headers) => ({
+      response: { status: 429, headers, data: { detail: 'Rate limit exceeded. Try again later.' } },
+    })
+
+    const submitCredentials = async () => {
+      render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <Login />
+        </MemoryRouter>,
+      )
+      fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'learner@example.com' } })
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Password123!' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+      await act(async () => {})
+    }
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('shows a localized cooldown on 429 and re-enables submit afterwards', async () => {
+      vi.useFakeTimers()
+      loginMock.mockRejectedValue(rateLimited({ 'retry-after': '60' }))
+
+      await submitCredentials()
+
+      expect(screen.getByText('Too many attempts. Try again in 60 s.')).toBeTruthy()
+      expect(screen.queryByText('Rate limit exceeded. Try again later.')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Sign In' }).disabled).toBe(true)
+
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(screen.getByText('Too many attempts. Try again in 59 s.')).toBeTruthy()
+
+      act(() => { vi.advanceTimersByTime(59000) })
+      expect(screen.getByRole('button', { name: 'Sign In' }).disabled).toBe(false)
+      expect(screen.queryByText(/Too many attempts/)).toBeNull()
+    })
+
+    it('falls back to 60 seconds when Retry-After is missing', async () => {
+      vi.useFakeTimers()
+      loginMock.mockRejectedValue(rateLimited({}))
+
+      await submitCredentials()
+
+      expect(screen.getByText('Too many attempts. Try again in 60 s.')).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Sign In' }).disabled).toBe(true)
+    })
   })
 })

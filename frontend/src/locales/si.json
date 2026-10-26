@@ -273,6 +273,7 @@
   "forgot_back_to": "ආපසු",
   "forgot_success": "ඊමේල් පවතී නම්, නැවත සැකසීමේ සබැඳියක් යවන ලදී.",
   "forgot_error": "නැවත සැකසීමේ ඊමේල් යැවීමේ දෝෂයකි",
+  "auth_rate_limited": "උත්සාහ කිරීම් වැඩියි. තත්පර {{seconds}} කින් නැවත උත්සාහ කරන්න.",
   "change_pwd_title": "මුරපදය වෙනස් කරන්න",
   "change_pwd_current": "වත්මන් මුරපදය",
   "change_pwd_new": "නව මුරපදය",

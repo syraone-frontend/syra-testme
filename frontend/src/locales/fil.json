@@ -273,6 +273,7 @@
   "forgot_back_to": "Bumalik sa",
   "forgot_success": "Kung umiiral ang email, naipadala na ang reset link.",
   "forgot_error": "Error sa pagpapadala ng reset email",
+  "auth_rate_limited": "Masyadong maraming pagsubok. Subukan muli sa loob ng {{seconds}} s.",
   "change_pwd_title": "Palitan ang Password",
   "change_pwd_current": "Kasalukuyang password",
   "change_pwd_new": "Bagong password",

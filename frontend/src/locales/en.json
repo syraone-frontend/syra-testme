@@ -282,6 +282,7 @@
   "forgot_back_to": "Back to",
   "forgot_success": "If this email is registered, a reset link has been sent.",
   "forgot_error": "Could not send reset email. Please try again.",
+  "auth_rate_limited": "Too many attempts. Try again in {{seconds}} s.",
   "change_pwd_title": "Change Password",
   "change_pwd_current": "Current password",
   "change_pwd_new": "New password",
