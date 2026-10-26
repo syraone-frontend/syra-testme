@@ -321,6 +321,8 @@ export default function Proctoring() {
   const deliveredSourcesRef = useRef(new Set())
   // Time-up / forced-submit detail that arrived while a submit was in flight.
   const pendingAutoSubmitRef = useRef(null)
+  // True while submitted-but-unsent recordings are only in this page.
+  const recordingsUnsavedRef = useRef(false)
   const [reloadKey, setReloadKey] = useState(0)
   const sendClientEventRef = useRef(null)
   // Raw WS send (any JSON payload); registered by ProctorOverlay
@@ -1169,8 +1171,12 @@ export default function Proctoring() {
     }
     setSubmitPhase('uploading')
     setUploadError('')
+    // The recordings exist only in this page until they reach the server: keep the
+    // leave-page warning on. A failed upload keeps it on too (Retry is still possible).
+    recordingsUnsavedRef.current = true
     try {
       await uploadRecordingSources(pendingSources)
+      recordingsUnsavedRef.current = false
       return true
     } catch (error) {
       console.warn('Recording upload failed:', error)
@@ -1289,6 +1295,8 @@ export default function Proctoring() {
   }, [finishUploadsAndShowResult])
 
   const handleContinueToResults = useCallback(() => {
+    // The learner chose to leave without the failed recordings.
+    recordingsUnsavedRef.current = false
     navigate(`/attempts/${attemptId}`)
   }, [attemptId, navigate])
 
@@ -1887,8 +1895,9 @@ export default function Proctoring() {
       } catch {
         // ignore — page is closing
       }
-      // Always warn during an active exam (not just when submitting)
-      if (!submittedRef.current) {
+      // Always warn during an active exam (not just when submitting), and after
+      // submit while recordings have not reached the server yet.
+      if (!submittedRef.current || recordingsUnsavedRef.current) {
         event.preventDefault()
         event.returnValue = t('proctor_beforeunload_warning')
       }

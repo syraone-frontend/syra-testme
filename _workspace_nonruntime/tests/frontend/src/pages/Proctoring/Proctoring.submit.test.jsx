@@ -500,6 +500,43 @@ describe('Proctoring submit and recording uploads', () => {
       expect(submitAttemptMock).toHaveBeenCalledTimes(1)
     })
 
+    it('keeps the leave-page warning on while submitted recordings are not on the server', async () => {
+      const leavePageWarns = () => {
+        const event = new Event('beforeunload', { cancelable: true })
+        window.dispatchEvent(event)
+        return event.defaultPrevented
+      }
+      setupRecordedExam()
+      const pendingUploads = []
+      uploadProctoringVideoMock.mockImplementation(() => new Promise((resolve, reject) => {
+        pendingUploads.push({ resolve, reject })
+      }))
+
+      renderPage()
+      await flush()
+      expect(leavePageWarns()).toBe(true)
+
+      await submitThroughUi()
+      await advance(500)
+      expect(submitAttemptMock).toHaveBeenCalledTimes(1)
+      expect(pendingUploads).toHaveLength(2)
+      // Submitted, but the recordings are still uploading.
+      expect(leavePageWarns()).toBe(true)
+
+      await act(async () => {
+        pendingUploads.forEach(({ reject }) => reject(httpError(415, 'Unsupported media type')))
+      })
+      await advance(500)
+      // Upload failed: the recordings still exist only in this page.
+      expect(screen.getByRole('button', { name: en.proctor_continue_to_results })).toBeTruthy()
+      expect(leavePageWarns()).toBe(true)
+
+      fireEvent.click(screen.getByRole('button', { name: en.proctor_continue_to_results }))
+      await flush()
+      expect(screen.getByText('Attempt Result')).toBeTruthy()
+      expect(leavePageWarns()).toBe(false)
+    })
+
     it('does not retry a 4xx upload rejection', async () => {
       setupRecordedExam()
       uploadProctoringVideoMock.mockRejectedValue(httpError(415, 'Unsupported media type'))
