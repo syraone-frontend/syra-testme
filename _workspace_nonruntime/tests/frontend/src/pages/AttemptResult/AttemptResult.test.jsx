@@ -118,6 +118,36 @@ describe('AttemptResult page', () => {
     expect(screen.getByText('75')).toBeTruthy()
   })
 
+  it('says the attempt is not submitted yet and offers resume while it is in progress', async () => {
+    getAttempt.mockResolvedValue({
+      data: {
+        id: 'attempt-1',
+        exam_id: 'exam-1',
+        test_title: 'Biology Quiz',
+        status: 'IN_PROGRESS',
+        score: null,
+        started_at: '2026-03-05T10:00:00Z',
+        submitted_at: null,
+      },
+    })
+    getTestQuestions.mockResolvedValue({ data: [] })
+    getAttemptAnswers.mockResolvedValue({ data: [] })
+
+    render(
+      <MemoryRouter initialEntries={['/attempts/attempt-1']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes>
+          <Route path="/attempts/:id" element={<AttemptResult />} />
+          <Route path="/attempts/:id/take" element={<div>Take exam route</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(screen.getByText('Not submitted yet')).toBeTruthy())
+    expect(screen.queryByText(/^Submitted/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    await waitFor(() => expect(screen.getByText('Take exam route')).toBeTruthy())
+  })
+
   it('formats JSON-encoded multi answers into readable review text', async () => {
     getTestQuestions.mockResolvedValue({
       data: [

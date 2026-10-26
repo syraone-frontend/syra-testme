@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { clearAttemptId, getAttemptId, setAttemptId } from './attemptSession'
+import { clearAttemptId, getAttemptId, getAttemptTestId, setAttemptId, setAttemptTestId } from './attemptSession'
 
 describe('attemptSession', () => {
   beforeEach(() => {
@@ -16,5 +16,17 @@ describe('attemptSession', () => {
 
     clearAttemptId()
     expect(getAttemptId()).toBeNull()
+  })
+
+  it('keeps the test id next to the attempt and clears both together', () => {
+    expect(getAttemptTestId()).toBeNull()
+
+    setAttemptId('attempt-123')
+    setAttemptTestId('exam-9')
+    expect(getAttemptTestId()).toBe('exam-9')
+
+    clearAttemptId()
+    expect(getAttemptId()).toBeNull()
+    expect(getAttemptTestId()).toBeNull()
   })
 })

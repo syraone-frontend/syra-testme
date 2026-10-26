@@ -56,7 +56,7 @@ describe('Attempts page', () => {
   it('routes in-progress attempts back to the take-test flow', async () => {
     listAttemptsMock.mockResolvedValueOnce({
       data: [
-        { id: 'a3', test_title: 'Test 3', status: 'IN_PROGRESS', score: null, started_at: '2026-03-05T12:00:00Z', submitted_at: null },
+        { id: 'a3', exam_id: 'e3', test_title: 'Test 3', status: 'IN_PROGRESS', score: null, started_at: '2026-03-05T12:00:00Z', submitted_at: null },
       ],
     })
 
@@ -68,7 +68,7 @@ describe('Attempts page', () => {
 
     await waitFor(() => expect(screen.getByText('Test 3')).toBeTruthy())
     screen.getByRole('button', { name: 'Resume attempt for Test 3' }).click()
-    expect(navigate).toHaveBeenCalledWith('/attempts/a3/take')
+    expect(navigate).toHaveBeenCalledWith('/attempts/a3/take', { state: { testId: 'e3' } })
   })
 
   it('retries once when the initial attempt load is empty', async () => {

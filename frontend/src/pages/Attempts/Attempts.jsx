@@ -133,7 +133,7 @@ export default function Attempts() {
   const openAttempt = (attempt) => {
     if (!attempt?.id) return
     if (attempt.status === 'IN_PROGRESS') {
-      navigate(`/attempts/${attempt.id}/take`)
+      navigate(`/attempts/${attempt.id}/take`, { state: { testId: attempt.exam_id } })
       return
     }
     navigate(`/attempts/${attempt.id}`)

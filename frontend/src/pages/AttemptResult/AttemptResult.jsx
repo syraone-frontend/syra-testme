@@ -198,6 +198,7 @@ export default function AttemptResult() {
   const showAnswerReview = Boolean(examSettings.show_answer_review)
   const showCorrectAnswers = Boolean(examSettings.show_correct_answers)
   const pendingManualReview = attempt.pending_manual_review ?? (attempt.status === 'SUBMITTED' && attempt.score == null)
+  const attemptInProgress = String(attempt.status || '').toUpperCase() === 'IN_PROGRESS'
   const certificateConfigured = Boolean(exam?.certificate)
   const canDownloadCert = Boolean(attempt.certificate_eligible)
   const CERT_BLOCK_KEYS = {
@@ -455,10 +456,21 @@ export default function AttemptResult() {
         <div>
           <h2 className={styles.title}>{attempt.test_title || attempt.exam_title || t('result_test_result')}</h2>
           <p className={styles.sub}>
-            {t('result_submitted')} {attempt.submitted_at ? new Date(attempt.submitted_at).toLocaleString() : ''}
+            {attemptInProgress
+              ? t('result_not_submitted_yet')
+              : `${t('result_submitted')} ${attempt.submitted_at ? new Date(attempt.submitted_at).toLocaleString() : ''}`}
           </p>
         </div>
         <div className={styles.headerActions}>
+          {attemptInProgress && (
+            <button
+              type="button"
+              className={styles.reportPrimaryBtn}
+              onClick={() => navigate(`/attempts/${id}/take`, { state: { testId: attempt.exam_id } })}
+            >
+              {t('attempts_resume_attempt')}
+            </button>
+          )}
           <button
             type="button"
             className={styles.reportSecondaryBtn}

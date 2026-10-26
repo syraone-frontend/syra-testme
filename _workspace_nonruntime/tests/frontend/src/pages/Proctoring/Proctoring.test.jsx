@@ -344,7 +344,8 @@ describe('Proctoring page', () => {
       await waitFor(() => expect(screen.getByText('Ready to submit?')).toBeTruthy())
       fireEvent.click(screen.getByRole('button', { name: 'Confirm Submit' }))
 
-      await waitFor(() => expect(screen.getByText('Finalizing your exam...')).toBeTruthy())
+      // /submit runs first, so the overlay already reports the exam as submitted.
+      await waitFor(() => expect(screen.getByText('Exam Submitted')).toBeTruthy())
       expect(screen.getByText('Uploading proctoring recordings. Please do not close this page.')).toBeTruthy()
       expect(screen.queryByRole('button', { name: /skip upload/i })).toBeNull()
       expect(screen.queryByText('Attempt Result')).toBeNull()
