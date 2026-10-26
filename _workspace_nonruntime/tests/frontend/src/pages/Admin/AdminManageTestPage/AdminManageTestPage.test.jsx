@@ -153,6 +153,25 @@ describe('AdminManageTestPage', () => {
     generateTestReportPdfMock.mockResolvedValue({ data: new Blob(['pdf']) })
   })
 
+  it('shows real overview counts on a tab that does not load questions', async () => {
+    getTestMock.mockResolvedValue({ data: { ...adminTest, question_count: 5 } })
+    schedulesMock.mockResolvedValue({ data: [{ id: 's1', access_mode: 'OPEN' }, { id: 's2', access_mode: 'OPEN' }, { id: 's3', access_mode: 'OPEN' }] })
+    attemptsMock.mockResolvedValue({ data: [{ id: 'a1', status: 'SUBMITTED' }, { id: 'a2', status: 'SUBMITTED' }] })
+
+    renderPage(['/admin/tests/test-1/manage?tab=candidates'])
+
+    await waitFor(() => expect(attemptsMock).toHaveBeenCalled())
+    const cardValue = (label) => {
+      const cards = screen.getAllByText(label).map((el) => el.parentElement)
+      return cards.map((c) => c.textContent)
+    }
+    await waitFor(() => expect(cardValue('Questions').some((txt) => txt.includes('5'))).toBe(true))
+    await waitFor(() => expect(cardValue('Sessions').some((txt) => txt.includes('3'))).toBe(true))
+    await waitFor(() => expect(cardValue('Attempts').some((txt) => txt.includes('2'))).toBe(true))
+    expect(getQuestionsMock).not.toHaveBeenCalled()
+    expect(schedulesMock).toHaveBeenCalled()
+  })
+
   it('shows a retry path when the initial bootstrap fails', async () => {
     getTestMock
       .mockRejectedValueOnce(new Error('offline'))
