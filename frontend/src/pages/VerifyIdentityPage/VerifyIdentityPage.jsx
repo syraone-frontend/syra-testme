@@ -6,7 +6,7 @@ import { precheckAttempt } from '../../services/attempt.service'
 import { getTest } from '../../services/test.service'
 import { normalizeTest } from '../../utils/assessmentAdapters'
 import { getJourneyRequirements } from '../../utils/proctoringRequirements'
-import { setAttemptId } from '../../utils/attemptSession'
+import { clearAttemptId, setAttemptId } from '../../utils/attemptSession'
 import { readTestAccessError } from '../../utils/testAccessError'
 import useLanguage from '../../hooks/useLanguage'
 import styles from './VerifyIdentityPage.module.scss'
@@ -58,6 +58,7 @@ export default function VerifyIdentityPage() {
   const [lightingScore, setLightingScore] = useState(0)
   const [requirements, setRequirements] = useState(getJourneyRequirements({}))
   const [loadingConfig, setLoadingConfig] = useState(true)
+  const [photoRetryNeeded, setPhotoRetryNeeded] = useState(false)
   const [configResolved, setConfigResolved] = useState(false)
   const [fullscreenActive, setFullscreenActive] = useState(Boolean(document.fullscreenElement))
   const [fullscreenResumeNeeded, setFullscreenResumeNeeded] = useState(false)
@@ -262,6 +263,7 @@ export default function VerifyIdentityPage() {
       setError('')
       setFailureReasons([])
       setResult(null)
+      setPhotoRetryNeeded(false)
     } catch {
       setError(t('verify_load_id_error'))
     }
@@ -272,6 +274,7 @@ export default function VerifyIdentityPage() {
     setIdPhoto(null)
     setResult(null)
     setFailureReasons([])
+    setPhotoRetryNeeded(false)
     setError('')
     startCamera()
   }
@@ -295,11 +298,39 @@ export default function VerifyIdentityPage() {
       setError(t('verify_return_fullscreen'))
       return
     }
+    await submitPrecheck({ retried: false })
+  }
+
+  // Error text for failures that are not specific to one request; null means "use the server detail".
+  const transportErrorMessage = (e) => {
+    if (e.isTimeout || e.code === 'ECONNABORTED') return t('verify_timeout_error')
+    if (!e.response) return t('verify_network_error')
+    const status = e.response.status
+    if (status >= 500 && status !== 503) return t('verify_server_error')
+    return null
+  }
+
+  const submitPrecheck = async ({ retried }) => {
     setSubmitting(true)
     setError('')
     setFailureReasons([])
+    setPhotoRetryNeeded(false)
     try {
-      const attemptId = await resolveAttempt(testId)
+      let attemptId
+      try {
+        attemptId = await resolveAttempt(testId)
+      } catch (resolveErr) {
+        if (resolveErr.isCanceled) return
+        const resolveDetail = resolveErr.response?.data?.detail
+        // Resolve answers 400 only for the attempt-limit cases; the page shows them on the rules step.
+        if (resolveErr.response?.status === 400 && typeof resolveDetail === 'string' && resolveDetail) {
+          persistJourneyStartError(testId, resolveDetail)
+          navigate(`/tests/${testId}/rules`, { replace: true })
+          return
+        }
+        setError(transportErrorMessage(resolveErr) || resolveDetail || t('verify_identity_failed'))
+        return
+      }
       setAttemptId(attemptId)
       const flags = JSON.parse(sessionStorage.getItem('precheck_flags') || '{}')
       const payload = {
@@ -323,21 +354,25 @@ export default function VerifyIdentityPage() {
       if (streamRef.current) streamRef.current.getTracks().forEach((track) => track.stop())
       navigate(`/tests/${testId}/rules`)
     } catch (e) {
+      if (e.isCanceled) return
+      const status = e.response?.status
       const detail = e.response?.data?.detail || ''
-      if (
-        typeof detail === 'string'
-        && (
-          detail.startsWith('Retake available in ')
-          || detail === 'Retakes are disabled for this test'
-          || detail === 'Max attempts reached'
-        )
-      ) {
-        persistJourneyStartError(testId, detail)
-        navigate(`/tests/${testId}/rules`, { replace: true })
+      setFailureReasons([])
+      if (status === 409) {
+        // The attempt was removed while the checks ran: start a fresh one once, photos stay in state.
+        if (!retried) {
+          clearAttemptId()
+          return await submitPrecheck({ retried: true })
+        }
+        setError(t('verify_attempt_restarted'))
         return
       }
-      setFailureReasons([])
-      setError(detail || t('verify_identity_failed'))
+      if (status === 400) {
+        setError(`${detail || t('verify_identity_failed')} ${t('verify_retake_hint')}`)
+        setPhotoRetryNeeded(true)
+        return
+      }
+      setError(transportErrorMessage(e) || detail || t('verify_identity_failed'))
     } finally {
       setSubmitting(false)
     }
@@ -442,7 +477,7 @@ export default function VerifyIdentityPage() {
                 </button>
                 <button
                   type="button"
-                  className={styles.captureBtn}
+                  className={`${styles.captureBtn} ${photoRetryNeeded ? styles.actionAttention : ''}`}
                   onClick={() => openUploadPicker(idInputRef)}
                   disabled={loadingConfig || submitting || !configResolved}
                   aria-label={t('verify_upload_id_aria')}
@@ -476,7 +511,7 @@ export default function VerifyIdentityPage() {
                 <button type="button" className={styles.btnSecondary} onClick={() => navigate(`/tests/${testId}/system-check`)} disabled={submitting || loadingConfig}>
                   {t('verify_back_to_system_check')}
                 </button>
-                <button type="button" className={styles.btnSecondary} onClick={retake} disabled={submitting || !configResolved}>{t('verify_retake_photos')}</button>
+                <button type="button" className={`${styles.btnSecondary} ${photoRetryNeeded ? styles.actionAttention : ''}`} onClick={retake} disabled={submitting || !configResolved}>{t('verify_retake_photos')}</button>
                 <button type="button" className={styles.btnPrimary} onClick={confirm} disabled={submitting || loadingConfig || !configResolved || !selfie || !idPhoto || (fullscreenRequiredHere && !fullscreenActive)}>
                   {submitting ? t('verify_verifying') : t('verify_confirm_continue')}
                 </button>

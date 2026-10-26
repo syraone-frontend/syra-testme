@@ -24,4 +24,4 @@ export const generateAttemptReport = (attemptId, outputFormat = 'html', opts = {
 export const verifyIdentity = (attemptId, photo_base64) =>
   api.post(`attempts/${attemptId}/verify-identity`, { photo_base64 })
 export const precheckAttempt = (attemptId, payload) =>
-  api.post(`precheck/${attemptId}`, payload)
+  api.post(`precheck/${attemptId}`, payload, { timeout: 120000 })
