@@ -2469,7 +2469,7 @@
   "admin_dash_ops_conversion_funnel": "Conversion Funnel",
   "admin_dash_ops_view_reports": "View reports",
   "admin_dash_ops_conversion": "conversion",
-  "admin_dash_ops_learner_to_attempt": "Learner → Attempt",
+  "admin_dash_ops_learner_to_attempt": "Attempts per learner",
   "admin_dash_ops_attempt_to_completion": "Attempt → Submitted",
   "admin_dash_ops_attempts_per_learner": "attempts per learner",
   "admin_dash_ops_completion_to_pass": "Completion → Pass",

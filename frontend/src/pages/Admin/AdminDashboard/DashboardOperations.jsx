@@ -123,7 +123,7 @@ export default function DashboardOperations({
 
         <div className={styles.funnelSummary}>
           <div className={styles.funnelSummaryItem}>
-            <span className={styles.funnelSummaryVal}>{attemptsPerLearnerText}</span>
+            <span className={styles.funnelSummaryVal}>{totalLearners > 0 ? (totalAttempts / totalLearners).toFixed(1) : '—'}</span>
             <span className={styles.funnelSummaryLbl}>{t('admin_dash_ops_learner_to_attempt')}</span>
           </div>
           <div className={styles.funnelSummaryItem}>

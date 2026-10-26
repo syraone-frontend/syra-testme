@@ -2340,7 +2340,7 @@
   "admin_dash_ops_conversion_funnel": "Conversion Funnel",
   "admin_dash_ops_view_reports": "View reports",
   "admin_dash_ops_conversion": "conversion",
-  "admin_dash_ops_learner_to_attempt": "Learner → Attempt",
+  "admin_dash_ops_learner_to_attempt": "ሙከራዎች በተማሪ",
   "admin_dash_ops_attempt_to_completion": "ሙከራ → ገብቷል",
   "admin_dash_ops_attempts_per_learner": "ሙከራዎች በተማሪ",
   "admin_dash_ops_completion_to_pass": "Completion → Pass",

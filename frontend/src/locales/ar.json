@@ -2402,7 +2402,7 @@
   "admin_dash_ops_conversion_funnel": "قمع التحويل",
   "admin_dash_ops_view_reports": "عرض التقارير",
   "admin_dash_ops_conversion": "تحويل",
-  "admin_dash_ops_learner_to_attempt": "متعلم → محاولة",
+  "admin_dash_ops_learner_to_attempt": "محاولات لكل متعلم",
   "admin_dash_ops_attempt_to_completion": "محاولة → تم التسليم",
   "admin_dash_ops_attempts_per_learner": "محاولات لكل متعلم",
   "admin_dash_ops_completion_to_pass": "إكمال → نجاح",

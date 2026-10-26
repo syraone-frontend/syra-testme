@@ -27,7 +27,7 @@ describe('DashboardOperations funnel', () => {
 
   it('shows a dash when there are no learners', () => {
     renderOps({ totalLearners: 0, totalAttempts: 0, completedAttempts: 0, passRate: 0 })
-    expect(screen.queryByText(/per learner/)).toBeNull()
+    expect(screen.getByText('Attempts per learner').previousSibling.textContent).toBe('—')
   })
 
   it('names the submitted step Attempt → Submitted', () => {
