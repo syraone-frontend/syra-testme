@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { languages, rtlLanguages, translations } from './index'
+import { languages, loadLocale, rtlLanguages } from './index'
+import en from './en.json'
+import ar from './ar.json'
+import ur from './ur.json'
+
+// Locales checked for key parity with en (add a locale here once backfilled).
+const checkedLocales = { ar, ur }
 
 // useLanguage.js derives `dir` purely from rtlLanguages, while
 // applyDocumentAttributes() sets document.documentElement.dir from each
@@ -25,10 +31,29 @@ describe('rtlLanguages / languages dir consistency', () => {
 })
 
 describe('ar/ur translation completeness', () => {
-  const enKeys = Object.keys(translations.en)
+  const enKeys = Object.keys(en)
 
-  it.each(['ar', 'ur'])('%s has no keys missing relative to en', (locale) => {
-    const missing = enKeys.filter((key) => !(key in translations[locale]))
+  it.each(Object.keys(checkedLocales))('%s has no keys missing relative to en', (locale) => {
+    const missing = enKeys.filter((key) => !(key in checkedLocales[locale]))
     expect(missing).toEqual([])
+  })
+})
+
+describe('loadLocale', () => {
+  it('resolves every listed language to its dictionary', async () => {
+    await expect(loadLocale('en')).resolves.toBe(en)
+    await expect(loadLocale('ar')).resolves.toEqual(ar)
+    for (const { code } of languages) {
+      const dict = await loadLocale(code)
+      expect(Object.keys(dict).length).toBeGreaterThan(0)
+    }
+  })
+
+  it('caches the dictionary per language', async () => {
+    expect(await loadLocale('ur')).toBe(await loadLocale('ur'))
+  })
+
+  it('rejects an unknown language', async () => {
+    await expect(loadLocale('xx')).rejects.toThrow('Unknown locale: xx')
   })
 })

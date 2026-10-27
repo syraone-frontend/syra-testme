@@ -18,11 +18,14 @@ vi.mock('react-router-dom', async () => {
 
 let mockLang = 'en'
 vi.mock('../../hooks/useLanguage', async () => {
-  const { translations } = await import('../../locales')
+  const dicts = {
+    en: (await import('../../locales/en.json')).default,
+    ar: (await import('../../locales/ar.json')).default,
+  }
   return {
     default: () => ({
       lang: mockLang,
-      t: (key) => translations[mockLang]?.[key] ?? translations.en[key] ?? key,
+      t: (key) => dicts[mockLang]?.[key] ?? dicts.en[key] ?? key,
     }),
   }
 })
