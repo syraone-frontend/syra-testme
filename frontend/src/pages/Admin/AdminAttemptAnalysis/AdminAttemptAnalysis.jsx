@@ -74,6 +74,9 @@ export default function AdminAttemptAnalysis() {
   const listAbortRef = useRef(null)
   const detailAbortRef = useRef(null)
   const evidenceAbortRef = useRef(null)
+  // The attempt on screen now; late responses for an earlier selection are dropped.
+  const selectedIdRef = useRef(selectedId)
+  useEffect(() => { selectedIdRef.current = selectedId }, [selectedId])
   const [listReloadKey, setListReloadKey] = useState(0)
   const [detailReloadKey, setDetailReloadKey] = useState(0)
 
@@ -394,17 +397,21 @@ export default function AdminAttemptAnalysis() {
 
   const handleCertificateDecision = async (decision) => {
     if (!selectedId) return
+    const reviewedId = selectedId
+    const stillSelected = () => selectedIdRef.current === reviewedId
     setReviewBusy(true)
     setReviewError('')
     setReviewNotice('')
     try {
-      const { data } = await adminApi.reviewAttemptCertificate(selectedId, decision)
+      const { data } = await adminApi.reviewAttemptCertificate(reviewedId, decision)
+      if (!stillSelected()) return
       setAttempt(data || null)
       // The decision writes a review event; refresh the summary and timeline without a full reload.
       const [eventsResponse, summaryResponse] = await Promise.allSettled([
-        adminApi.getAttemptEvents(selectedId),
-        adminApi.getAttemptSummary(selectedId),
+        adminApi.getAttemptEvents(reviewedId),
+        adminApi.getAttemptSummary(reviewedId),
       ])
+      if (!stillSelected()) return
       if (eventsResponse.status === 'fulfilled') setEvents(eventsResponse.value.data || [])
       if (summaryResponse.status === 'fulfilled') setSummary(summaryResponse.value.data || null)
       setReviewNotice(
@@ -413,7 +420,7 @@ export default function AdminAttemptAnalysis() {
           : t('admin_analysis_certificate_rejected_notice'),
       )
     } catch (err) {
-      setReviewError(resolveError(err, t('admin_analysis_save_review_error')))
+      if (stillSelected()) setReviewError(resolveError(err, t('admin_analysis_save_review_error')))
     } finally {
       setReviewBusy(false)
     }

@@ -41,8 +41,10 @@ function LiveViewer({ attemptId, token, onClose }) {
   const [forceSubmitting, setForceSubmitting] = useState(false)
   const [forceSubmitted, setForceSubmitted] = useState(false)
 
-  const connectWs = useCallback(() => {
-    if (!attemptId || !token) return
+  // `run` belongs to one effect run: once that run is cleaned up (attempt or token
+  // changed, or unmount), its late closes and probes must not reconnect.
+  const connectWs = useCallback((run) => {
+    if (!attemptId || !token || run.cancelled) return
 
     const url = `${WS_BASE}/proctoring/admin/live/${attemptId}/ws?token=${encodeURIComponent(token)}`
     const ws = new WebSocket(url)
@@ -104,16 +106,17 @@ function LiveViewer({ attemptId, token, onClose }) {
     }
 
     ws.onclose = (event) => {
+      if (run.cancelled) return
       setConnected(false)
       if (intentionalClose.current) return
 
       const scheduleReconnect = () => {
         // Auto-reconnect with exponential backoff (max 10s), up to 5 attempts
-        if (intentionalClose.current || reconnectCount.current >= 5) return
+        if (run.cancelled || intentionalClose.current || reconnectCount.current >= 5) return
         const delay = Math.min(1000 * 2 ** reconnectCount.current, 10000)
         reconnectCount.current += 1
         setError(t('admin_monitor_disconnected_reconnecting', { seconds: Math.round(delay / 1000) }))
-        reconnectTimer.current = setTimeout(connectWs, delay)
+        reconnectTimer.current = setTimeout(() => connectWs(run), delay)
       }
 
       // Terminal closes: retrying cannot succeed
@@ -141,7 +144,7 @@ function LiveViewer({ attemptId, token, onClose }) {
         api.get('/proctoring/admin/live')
           .then(scheduleReconnect)
           .catch((err) => {
-            if (intentionalClose.current) return
+            if (run.cancelled || intentionalClose.current) return
             if (Number(err?.response?.status) === 403) {
               intentionalClose.current = true
               setError(t('admin_monitor_no_permission'))
@@ -155,7 +158,7 @@ function LiveViewer({ attemptId, token, onClose }) {
     }
 
     ws.onerror = () => {
-      if (!intentionalClose.current) {
+      if (!run.cancelled && !intentionalClose.current) {
         setError(t('admin_monitor_ws_connection_failed'))
       }
     }
@@ -166,9 +169,11 @@ function LiveViewer({ attemptId, token, onClose }) {
     everOpened.current = false
     accessProbed.current = false
     reconnectCount.current = 0
-    connectWs()
+    const run = { cancelled: false }
+    connectWs(run)
 
     return () => {
+      run.cancelled = true
       intentionalClose.current = true
       clearTimeout(reconnectTimer.current)
       wsRef.current?.close()

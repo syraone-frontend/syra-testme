@@ -477,6 +477,17 @@ describe('AttemptResult page', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
       await waitFor(() => expect(screen.getByText('Take exam route')).toBeTruthy())
     })
+
+    it('does not offer Resume to staff viewing an in-progress attempt', async () => {
+      mockUser = { id: 'a1', role: 'ADMIN' }
+      getAttempt.mockResolvedValue({
+        data: { id: 'attempt-1', exam_id: 'exam-1', test_title: 'Biology Quiz', status: 'IN_PROGRESS', score: null, started_at: '2026-03-05T10:00:00Z', submitted_at: null },
+      })
+      renderResult()
+
+      await waitFor(() => expect(screen.getByText('Attempt still in progress')).toBeTruthy())
+      expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
+    })
   })
 
   describe('recording upload refresh', () => {

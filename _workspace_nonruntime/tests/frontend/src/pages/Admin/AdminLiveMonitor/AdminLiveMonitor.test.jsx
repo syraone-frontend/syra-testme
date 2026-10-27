@@ -6,10 +6,11 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import AdminLiveMonitor from './AdminLiveMonitor'
 
 const apiGetMock = vi.fn()
+const authState = vi.hoisted(() => ({ token: 'token-123' }))
 
 vi.mock('../../../hooks/useAuth', () => ({
   default: () => ({
-    tokens: { access_token: 'token-123' },
+    tokens: { access_token: authState.token },
   }),
 }))
 
@@ -29,15 +30,16 @@ class FakeWebSocket {
   }
 }
 
-const renderWatching = () =>
-  render(
-    <MemoryRouter initialEntries={['/admin/live-monitor?attempt=x']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <Routes>
-        <Route path="/admin/live-monitor" element={<AdminLiveMonitor />} />
-        <Route path="/access-denied" element={<div>Access denied route</div>} />
-      </Routes>
-    </MemoryRouter>,
-  )
+const watchingTree = () => (
+  <MemoryRouter initialEntries={['/admin/live-monitor?attempt=x']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <Routes>
+      <Route path="/admin/live-monitor" element={<AdminLiveMonitor />} />
+      <Route path="/access-denied" element={<div>Access denied route</div>} />
+    </Routes>
+  </MemoryRouter>
+)
+
+const renderWatching = () => render(watchingTree())
 
 describe('AdminLiveMonitor', () => {
   const originalWebSocket = global.WebSocket
@@ -45,6 +47,7 @@ describe('AdminLiveMonitor', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     FakeWebSocket.instances = []
+    authState.token = 'token-123'
     global.WebSocket = FakeWebSocket
     apiGetMock.mockResolvedValue({ data: { active_sessions: [] } })
   })
@@ -141,5 +144,31 @@ describe('AdminLiveMonitor', () => {
     await new Promise((resolve) => setTimeout(resolve, 1500))
 
     expect(FakeWebSocket.instances).toHaveLength(1)
+  })
+
+  it('does not reconnect the previous connection once the token is refreshed', async () => {
+    // The access probe for the first connection is still pending when the token changes.
+    let releaseProbe
+    apiGetMock
+      .mockResolvedValueOnce({ data: { active_sessions: [] } })
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseProbe = resolve }))
+    const { rerender } = renderWatching()
+
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
+    const first = FakeWebSocket.instances[0]
+    act(() => first.onclose({ code: 1006 }))
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledTimes(2))
+
+    authState.token = 'token-456'
+    rerender(watchingTree())
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2))
+    expect(FakeWebSocket.instances[1].url).toContain('token-456')
+
+    // Late events from the first connection must not open another socket.
+    act(() => first.onclose({ code: 1006 }))
+    await act(async () => { releaseProbe({ data: { active_sessions: [] } }) })
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
   })
 })

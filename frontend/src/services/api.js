@@ -324,11 +324,13 @@ api.interceptors.response.use(
     const url = String(original.url || '')
     const isAuthEndpoint = AUTH_ENDPOINTS.some((path) => url.includes(path))
     const detail = err.response?.data?.detail
-    err.isNetworkError = !err.response
+    const isCanceled = err.code === 'ERR_CANCELED' || Boolean(axios.isCancel?.(err))
+    // A canceled request got no response, but it is not a network failure.
+    err.isNetworkError = !err.response && !isCanceled
     err.isTimeout = !err.response && (err.code === 'ECONNABORTED' || /timeout/i.test(String(err.message || '')))
     err.retryAfterSeconds = readRetryAfterSeconds(err)
 
-    if (err.code === 'ERR_CANCELED' || axios.isCancel?.(err)) {
+    if (isCanceled) {
       err.isCanceled = true
       return Promise.reject(err)
     }

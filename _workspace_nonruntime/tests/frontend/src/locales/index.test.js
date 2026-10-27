@@ -44,6 +44,18 @@ describe('translation completeness', () => {
     const missing = enKeys.filter((key) => !(key in checkedLocales[locale]))
     expect(missing).toEqual([])
   })
+
+  // Each translation must use exactly en's {{placeholders}}, or interpolation shows raw braces.
+  const placeholders = (value) => (String(value).match(/\{\{\s*[\w.]+\s*\}\}/g) || [])
+    .map((token) => token.replace(/[{}\s]/g, ''))
+    .sort()
+
+  it.each(Object.keys(checkedLocales))('%s uses the same placeholders as en', (locale) => {
+    const mismatched = enKeys
+      .filter((key) => key in checkedLocales[locale])
+      .filter((key) => placeholders(en[key]).join('|') !== placeholders(checkedLocales[locale][key]).join('|'))
+    expect(mismatched).toEqual([])
+  })
 })
 
 describe('loadLocale', () => {

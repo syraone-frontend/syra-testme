@@ -225,9 +225,9 @@ describe('AdminAttemptAnalysis', () => {
       precheck_passed_at: '2026-03-06T09:58:00Z',
     }
 
-    function setup({ attempt = {}, events = [], summary = emptySummary() } = {}) {
+    function setup({ attempt = {}, events = [], summary = emptySummary(), others = [] } = {}) {
       const merged = { ...baseAttempt, ...attempt }
-      attemptsMock.mockResolvedValue({ data: [merged] })
+      attemptsMock.mockResolvedValue({ data: [merged, ...others] })
       getAttemptMock.mockResolvedValue({ data: merged })
       getAttemptEventsMock.mockResolvedValue({ data: events })
       if (summary instanceof Error) getAttemptSummaryMock.mockRejectedValue(summary)
@@ -330,6 +330,31 @@ describe('AdminAttemptAnalysis', () => {
       await waitFor(() => expect(screen.getByText('Certificate release rejected after proctoring review.', { exact: false })).toBeTruthy())
       expect(screen.getAllByText('91%').length).toBe(2)
       expect(metricValue('Violations')).toBe('1')
+    })
+
+    it('keeps a newly selected attempt when the certificate refetch of the previous one lands late', async () => {
+      const attempt = { certificate_issue_rule: 'AFTER_PROCTORING_REVIEW', certificate_review_status: 'PENDING' }
+      const other = { ...baseAttempt, id: 'attempt-10', user_name: 'Ada Lovelace' }
+      setup({ attempt, others: [other] })
+      reviewAttemptCertificateMock.mockResolvedValue({ data: { ...baseAttempt, ...attempt, certificate_review_status: 'REJECTED' } })
+      await waitFor(() => expect(screen.getByText('Alan Turing')).toBeTruthy())
+
+      // The refetch after the decision hangs until the admin has moved on.
+      let releaseSummary
+      getAttemptSummaryMock.mockImplementationOnce(() => new Promise((resolve) => { releaseSummary = resolve }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reject certificate' }))
+      await waitFor(() => expect(getAttemptSummaryMock).toHaveBeenCalledTimes(2))
+
+      getAttemptMock.mockResolvedValue({ data: other })
+      getAttemptSummaryMock.mockResolvedValue({ data: emptySummary() })
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'attempt-10' } })
+      await waitFor(() => expect(screen.getAllByText('100%').length).toBe(2))
+
+      releaseSummary({ data: emptySummary({ total_events: 1, severity_counts: { HIGH: 0, MEDIUM: 1, LOW: 0 } }) })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(screen.getAllByText('100%').length).toBe(2)
+      expect(screen.queryByText('91%')).toBeNull()
+      expect(screen.queryByText('Certificate release rejected after proctoring review.', { exact: false })).toBeNull()
     })
   })
 })

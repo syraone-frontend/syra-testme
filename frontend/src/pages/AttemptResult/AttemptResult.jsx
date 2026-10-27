@@ -556,13 +556,16 @@ export default function AttemptResult() {
       {attemptInProgress && (
         <div className={styles.pendingReviewCard}>
           <div className={styles.pendingReviewTitle}>{t('result_in_progress_title')}</div>
-          <button
-            type="button"
-            className={styles.reportPrimaryBtn}
-            onClick={() => navigate(`/attempts/${id}/take`, { state: { testId: attempt.exam_id } })}
-          >
-            {t('attempts_resume_attempt')}
-          </button>
+          {/* Only the learner can continue their own attempt. */}
+          {!isStaff && (
+            <button
+              type="button"
+              className={styles.reportPrimaryBtn}
+              onClick={() => navigate(`/attempts/${id}/take`, { state: { testId: attempt.exam_id } })}
+            >
+              {t('attempts_resume_attempt')}
+            </button>
+          )}
         </div>
       )}
 

@@ -40,6 +40,14 @@ describe('api error flags', () => {
     expect(timeout.isTimeout).toBe(true)
   })
 
+  it('does not flag a canceled request as a network error', async () => {
+    const canceled = await api
+      .get('flag-canceled', { disableRequestDeduping: true, adapter: () => Promise.reject(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' })) })
+      .catch((e) => e)
+    expect(canceled.isCanceled).toBe(true)
+    expect(canceled.isNetworkError).toBe(false)
+  })
+
   it('does not flag responses as network errors and tags 429 retry seconds', async () => {
     const rejectWith = (status, headers) => (config) => Promise.reject(
       Object.assign(new Error('fail'), { config, response: { status, headers, data: { detail: 'x' }, config } }),

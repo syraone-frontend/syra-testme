@@ -18,6 +18,7 @@ import { getJourneyRequirements, normalizeProctoringConfig } from '../../utils/p
 import { requestEntireScreenShare, ENTIRE_SCREEN_REQUIRED } from '../../utils/screenCapture'
 import { consumeScreenStream } from '../../utils/screenShareState'
 import { computeTimeLeft, serverOffsetFromDateHeader } from '../../utils/examTimer'
+import { translateRecordingSource } from '../../utils/proctoringLabels'
 import { buildHub, sectionStatus } from './sectionNavigation'
 import useLanguage from '../../hooks/useLanguage'
 import styles from './Proctoring.module.scss'
@@ -1097,7 +1098,10 @@ export default function Proctoring() {
     }
     if (lastError) {
       // Keep the prepared payload: Retry resends this same recording.
-      const detail = lastError?.response?.data?.detail || lastError?.message || t('proctor_recording_save_error', { source })
+      // With no response api.js leaves an English message, so show the localized one instead.
+      const detail = (lastError?.isNetworkError && !lastError?.isCanceled)
+        ? t('proctor_recording_save_error', { source })
+        : lastError?.response?.data?.detail || lastError?.message || t('proctor_recording_save_error', { source })
       setSourceUploadStatus(source, { state: 'error', detail })
       await sendUploadProgress({ uploadedBytes: 0, progressPercent: 0, status: 'error' })
       throw lastError
@@ -1327,7 +1331,10 @@ export default function Proctoring() {
       }
       outcome = await finalizeAttemptSubmission()
     } catch (e) {
-      setSubmitError(e.response?.data?.detail || e.message || t('proctor_submission_failed'))
+      // With no response api.js leaves an English message, so show the localized one instead.
+      setSubmitError((e?.isNetworkError && !e?.isCanceled)
+        ? t('proctor_submission_failed')
+        : e.response?.data?.detail || e.message || t('proctor_submission_failed'))
       outcome = 'failed'
     }
     if (outcome !== 'submitted') {
@@ -1564,6 +1571,10 @@ export default function Proctoring() {
           if (offsetMs) serverOffsetMsRef.current = offsetMs
           syncTimeLeft()
           setPaused(false)
+          // Retry the answers refused during the pause; a running submit flushes them itself.
+          if (!submittingRef.current && !submittedRef.current) {
+            flush().catch(() => { /* the save status already shows the failure */ })
+          }
         }
       } catch (e) {
         if (!cancelled && e?.response?.status === 404) showAttemptRemoved(exam?.id)
@@ -1575,7 +1586,7 @@ export default function Proctoring() {
       cancelled = true
       clearInterval(id)
     }
-  }, [attemptId, exam?.id, paused, showAttemptRemoved, syncTimeLeft])
+  }, [attemptId, exam?.id, flush, paused, showAttemptRemoved, syncTimeLeft])
 
   useEffect(() => {
     // The auto-submit countdown holds while paused and continues after the resume.
@@ -2107,7 +2118,8 @@ export default function Proctoring() {
           <div style={{ fontSize: '1.5rem', fontWeight: 600, color: '#f1f5f9', marginBottom: '0.5rem' }}>
             {submittedRef.current ? t('proctor_exam_submitted') : t('proctor_finalizing_exam')}
           </div>
-          {!uploadError && (
+          {/* "Do not close this page" would contradict the Continue button shown while processing runs. */}
+          {!uploadError && !canContinue && (
             <div style={{ color: '#94a3b8', marginBottom: '1.5rem' }}>
               {anyProcessing
                 ? t('proctor_upload_processing')
@@ -2142,7 +2154,7 @@ export default function Proctoring() {
             return (
               <div key={src} style={{ marginBottom: '1rem', textAlign: 'left' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1', fontSize: '0.9rem', marginBottom: 4 }}>
-                  <span>{src.charAt(0).toUpperCase() + src.slice(1)} {t('proctor_recording')}</span>
+                  <span>{translateRecordingSource(src, t)} {t('proctor_recording')}</span>
                   {statusLabel && <span>{statusLabel}</span>}
                 </div>
                 <div style={{ background: 'rgba(255,255,255,0.1)', borderRadius: 6, height: 10, overflow: 'hidden' }}>

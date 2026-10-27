@@ -324,6 +324,34 @@ describe('Proctoring countdown and paused state', () => {
       expect(getAttemptMock).toHaveBeenCalledTimes(3)
     })
 
+    it('retries an answer refused during the pause once the attempt is resumed', async () => {
+      submitAnswerMock.mockRejectedValueOnce(httpError(409, 'Attempt is paused'))
+      getAttemptMock
+        .mockResolvedValueOnce({ data: attempt() })
+        // The 409 re-check, then the first poll: paused; the second poll: resumed.
+        .mockResolvedValueOnce({ data: attempt({ paused: true }) })
+        .mockResolvedValueOnce({ data: attempt({ paused: true }) })
+        .mockResolvedValue({ data: attempt({ paused: false }) })
+
+      renderPage()
+      await flush()
+      fireEvent.change(answerBox(), { target: { value: '4' } })
+      await advance(2000)
+      await flush()
+      expect(screen.getByText(en.proctor_paused_title)).toBeTruthy()
+      expect(submitAnswerMock).toHaveBeenCalledTimes(1)
+
+      await advance(5000)
+      expect(submitAnswerMock).toHaveBeenCalledTimes(1)
+      await advance(5000)
+      await flush()
+
+      expect(screen.queryByText(en.proctor_paused_title)).toBeNull()
+      expect(submitAnswerMock).toHaveBeenCalledTimes(2)
+      expect(submitAnswerMock).toHaveBeenLastCalledWith('attempt-1', 'question-1', expect.anything())
+      expect(submitAttemptMock).not.toHaveBeenCalled()
+    })
+
     it('enters the paused state from the proctoring WebSocket signal', async () => {
       getTestMock.mockResolvedValue(exam({ proctoring_config: { tab_switch_detect: true } }))
 

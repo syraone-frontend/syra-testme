@@ -210,6 +210,12 @@ function httpError(status, detail = 'Request failed') {
   return Object.assign(new Error(detail), { response: { status, data: { detail } } })
 }
 
+// What api.js rejects with when no response arrived: an English message and no response.
+const NETWORK_MESSAGE = 'Unable to reach the server. Check your connection and try again.'
+function networkError() {
+  return Object.assign(new Error(NETWORK_MESSAGE), { isNetworkError: true, isTimeout: false })
+}
+
 // face_detection makes this a recorded-video journey: camera and screen are both required.
 function setupRecordedExam(extraTest = {}) {
   const liveTrack = { kind: 'video', readyState: 'live', stop: vi.fn() }
@@ -343,6 +349,19 @@ describe('Proctoring submit and recording uploads', () => {
       expect(screen.getByText(arabicDetail)).toBeTruthy()
       expect(screen.queryByText('Attempt Result')).toBeNull()
       expect(screen.queryByText(ar.proctor_paused_title)).toBeNull()
+      expect(submitAttemptMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows the localized failure, not the English network message, when submit gets no response (ar)', async () => {
+      langState.lang = 'ar'
+      submitAttemptMock.mockRejectedValueOnce(networkError())
+
+      renderPage()
+      await submitThroughUi(ar)
+
+      expect(screen.getByText(ar.proctor_submission_failed)).toBeTruthy()
+      expect(screen.queryByText(NETWORK_MESSAGE)).toBeNull()
+      expect(screen.queryByText('Attempt Result')).toBeNull()
       expect(submitAttemptMock).toHaveBeenCalledTimes(1)
     })
 
@@ -500,6 +519,23 @@ describe('Proctoring submit and recording uploads', () => {
       expect(submitAttemptMock).toHaveBeenCalledTimes(1)
     })
 
+    it('shows localized upload rows and errors when a recording upload gets no response (ar)', async () => {
+      langState.lang = 'ar'
+      setupRecordedExam()
+      uploadProctoringVideoMock.mockRejectedValue(networkError())
+
+      renderPage()
+      await submitThroughUi(ar)
+      await advance(30000)
+
+      expect(submitAttemptMock).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('button', { name: ar.proctor_continue_to_results })).toBeTruthy()
+      expect(screen.queryByText(NETWORK_MESSAGE)).toBeNull()
+      expect(screen.getByText(ar.proctor_recording_save_error.replace('{{source}}', 'camera'))).toBeTruthy()
+      expect(screen.getByText(`${ar.proctor_camera} ${ar.proctor_recording}`)).toBeTruthy()
+      expect(screen.getByText(`${ar.proctor_screen} ${ar.proctor_recording}`)).toBeTruthy()
+    })
+
     it('keeps the leave-page warning on while submitted recordings are not on the server', async () => {
       const leavePageWarns = () => {
         const event = new Event('beforeunload', { cancelable: true })
@@ -587,6 +623,9 @@ describe('Proctoring submit and recording uploads', () => {
       expect(uploadsFor('camera')).toHaveLength(1)
       expect(statusesFor('camera')).not.toContain('complete')
       expect(screen.getByText(en.proctor_upload_processing_background)).toBeTruthy()
+      // Continue is offered while processing runs, so the overlay must not say "do not close this page".
+      expect(screen.getByRole('button', { name: en.proctor_continue_to_results })).toBeTruthy()
+      expect(screen.queryByText(en.proctor_upload_processing)).toBeNull()
 
       await advance(4000)
       expect(getProctoringVideoJobStatusMock).toHaveBeenCalledWith('attempt-1', 'job-1')
