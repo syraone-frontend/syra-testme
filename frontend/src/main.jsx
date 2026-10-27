@@ -1,10 +1,11 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { MotionConfig } from 'framer-motion';
 import ErrorBoundary from './components/ErrorBoundary/ErrorBoundary';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { LanguageProvider } from './hooks/useLanguage';
-import AppRoutes from './routes/AppRoutes';
+import AppRoutes, { preloadRouteChunk } from './routes/AppRoutes';
 import { clearChunkRecoveryQueryParam, isDynamicImportFailure, recoverFromChunkFailure } from './utils/chunkRecovery';
 import { installDevErrorOverlay } from './utils/devErrorOverlay';
 
@@ -37,13 +38,18 @@ window.addEventListener('error', (event) => {
   recoverFromChunkFailure();
 });
 
+// Start the current page's lazy chunk now so it loads in parallel with auth.
+preloadRouteChunk(window.location.pathname);
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
       <LanguageProvider>
         <AuthProvider>
           <ThemeProvider>
-            <AppRoutes />
+            <MotionConfig reducedMotion="user">
+              <AppRoutes />
+            </MotionConfig>
           </ThemeProvider>
         </AuthProvider>
       </LanguageProvider>

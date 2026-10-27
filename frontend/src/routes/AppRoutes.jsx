@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
-import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, useParams } from 'react-router-dom'
+import { motion } from 'framer-motion'
+import { createBrowserRouter, matchRoutes, Navigate, Outlet, RouterProvider, useLocation, useParams } from 'react-router-dom'
 import ErrorBoundary from '../components/ErrorBoundary/ErrorBoundary'
 import Navbar from '../components/Navbar/Navbar'
 import ScrollProgress from '../components/ScrollProgress/ScrollProgress'
@@ -12,11 +12,13 @@ import useAuth from '../hooks/useAuth'
 import useLanguage from '../hooks/useLanguage'
 import api, { cancelRouteScopedRequests } from '../services/api'
 
+const ROUTE_FADE_SECONDS = 0.15
+
 function lazyPage(importer, options = {}) {
   const LazyComponent = lazy(importer)
   const { fullPage = false, labelKey = 'loading' } = options
 
-  return function LazyPage(props) {
+  function LazyPage(props) {
     const { t } = useLanguage()
     return (
       <Suspense fallback={<Loader fullPage={fullPage} label={t(labelKey)} />}>
@@ -24,6 +26,9 @@ function lazyPage(importer, options = {}) {
       </Suspense>
     )
   }
+  // Lets preloadRouteChunk() start the chunk download before the page renders.
+  LazyPage.preload = importer
+  return LazyPage
 }
 
 const Login = lazyPage(() => import('../pages/Login/Login'), { fullPage: true, labelKey: 'loading_sign_in' })
@@ -257,19 +262,22 @@ function Shell({ children }) {
               onMenuToggle={() => setMobileOpen((prev) => !prev)}
             />
           )}
-          <AnimatePresence mode="wait">
-            <motion.main
+          {/* One persistent <main>: the page mounts once per navigation and is
+              never held back by an exit animation. The enter-only fade is keyed
+              by path, so it starts with the new page instead of delaying it. */}
+          <main
+            id="app-main-content"
+            className={`app-shell__content ${isExamMode ? 'app-shell__content--exam' : 'glass'}`}
+          >
+            <motion.div
               key={location.pathname}
-              id="app-main-content"
-              className={`app-shell__content ${isExamMode ? 'app-shell__content--exam' : 'glass'}`}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.35, ease: 'easeOut' }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: ROUTE_FADE_SECONDS, ease: 'easeOut' }}
             >
-              <ErrorBoundary>{children}</ErrorBoundary>
-            </motion.main>
-          </AnimatePresence>
+              <ErrorBoundary key={location.pathname}>{children}</ErrorBoundary>
+            </motion.div>
+          </main>
         </div>
       </div>
       {!isExamMode && <ScrollTopButton />}
@@ -277,7 +285,7 @@ function Shell({ children }) {
   )
 }
 
-function AuthenticatedLayout() {
+export function AuthenticatedLayout() {
   return (
     <RequireLogin>
       <Shell>
@@ -371,91 +379,116 @@ function HomeRoute() {
   return <Home />
 }
 
+const routes = [
+  { path: '/welcome', element: <ErrorBoundary><Landing /></ErrorBoundary> },
+  { path: '/login', element: <ErrorBoundary><Login /></ErrorBoundary> },
+  { path: '/signup', element: <ErrorBoundary><SignUp /></ErrorBoundary> },
+  { path: '/forgot-password', element: <ErrorBoundary><ForgotPassword /></ErrorBoundary> },
+  { path: '/reset-password', element: <ErrorBoundary><ResetPassword /></ErrorBoundary> },
+  { path: '/maintenance', element: <ErrorBoundary><Maintenance /></ErrorBoundary> },
+  { path: '/exams', element: <LegacyLearnerTestsRedirect /> },
+  { path: '/exams/:examId', element: <LegacyLearnerTestDetailRedirect /> },
+  { path: '/system-check/:examId', element: <LegacyLearnerSystemCheckRedirect /> },
+  { path: '/verify-identity/:examId', element: <LegacyLearnerVerifyIdentityRedirect /> },
+  { path: '/rules/:examId', element: <LegacyLearnerRulesRedirect /> },
+  { path: '/exam/:attemptId', element: <LegacyAttemptTakeRedirect /> },
+  { path: '/admin/exams', element: <Navigate to="/admin/tests" replace /> },
+  { path: '/admin/exams/:id', element: <LegacyTestDetailRedirect /> },
+  { path: '/admin/exams/:id/manage', element: <LegacyTestDetailRedirect /> },
+  { path: '/admin/exams/new', element: <Navigate to="/admin/tests/new" replace /> },
+  { path: '/admin/exams/:id/edit', element: <LegacyTestEditRedirect /> },
+  { path: '/admin/tests/:id', element: <LegacyTestDetailRedirect /> },
+  { path: '/admin/new', element: <Navigate to="/admin/tests/new" replace /> },
+  { path: '/admin/schedules', element: <Navigate to="/admin/sessions" replace /> },
+  { path: '/admin/testing-sessions', element: <Navigate to="/admin/sessions" replace /> },
+  { path: '/admin/roles-permissions', element: <Navigate to="/admin/roles" replace /> },
+
+  {
+    element: <AuthenticatedLayout />,
+    children: [
+      { path: '/change-password', element: <ChangePassword /> },
+      { path: '/access-denied', element: <AccessDenied /> },
+
+      { path: '/', element: withAccess(<HomeRoute />, undefined, 'View Dashboard') },
+      { path: '/tests', element: withAccess(<Exams />, undefined, 'Take Tests') },
+      { path: '/tests/:testId', element: <ExamInstructions /> },
+      { path: '/training', element: withAccess(<TrainingCourses />, LEARNER_ROLES) },
+      { path: '/surveys', element: withAccess(<MySurveys />, LEARNER_ROLES) },
+      { path: '/tests/:testId/system-check', element: <SystemCheckPage /> },
+      { path: '/tests/:testId/verify-identity', element: <VerifyIdentityPage /> },
+      { path: '/tests/:testId/rules', element: <RulesPage /> },
+      { path: '/attempts/:attemptId/take', element: <Proctoring /> },
+      { path: '/attempts', element: withAccess(<Attempts />, undefined, 'View Own Attempts') },
+      { path: '/attempts/:id', element: <AttemptResult /> },
+      { path: '/attempt-result/:id', element: <AttemptResult /> },
+      { path: '/schedule', element: withAccess(<Schedule />, undefined, 'View Own Schedule') },
+      { path: '/profile', element: <Profile /> },
+
+      { path: '/admin', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
+      { path: '/admin/dashboard', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
+      { path: '/admin/tests', element: withAccess(<AdminExams />, ADMIN_ROLES, 'Edit Tests') },
+      { path: '/admin/tests/:id', element: <LegacyTestDetailRedirect /> },
+      { path: '/admin/tests/:id/manage', element: withAccess(<AdminManageTestPage />, ADMIN_ROLES, 'Edit Tests') },
+      { path: '/admin/tests/new', element: withAccess(<AdminNewTestWizard />, ADMIN_ROLES, 'Create Tests') },
+      { path: '/admin/tests/:id/edit', element: withAccess(<AdminNewTestWizard />, ADMIN_ROLES, 'Edit Tests') },
+      { path: '/admin/attempts/:attemptId/videos', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
+      { path: '/admin/videos/:attemptId', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
+      { path: '/admin/videos', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
+      { path: '/admin/categories', element: withAccess(<AdminCategories />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Categories') },
+      { path: '/admin/grading-scales', element: withAccess(<AdminGradingScales />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Grading Scales') },
+      { path: '/admin/question-pools', element: withAccess(<AdminQuestionPools />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
+      { path: '/admin/question-pools/:id', element: withAccess(<QuestionPoolDetail />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
+      { path: '/admin/sessions', element: withAccess(<AdminTestingSessions />, ADMIN_OR_INSTRUCTOR_ROLES, 'Assign Schedules') },
+      { path: '/admin/candidates', element: withAccess(<AdminCandidates />, ANALYSIS_ROLES, 'View Attempt Analysis') },
+      { path: '/admin/attempt-analysis', element: withAccess(<AdminAttemptAnalysis />, ANALYSIS_ROLES, 'View Attempt Analysis') },
+      { path: '/admin/live-monitor', element: withAccess(<AdminLiveMonitor />, ANALYSIS_ROLES, 'View Attempt Analysis') },
+      { path: '/admin/users', element: withAccess(<AdminUsers />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Users') },
+      { path: '/admin/roles', element: withAccess(<AdminRolesPermissions />, SUPER_ADMIN, 'Manage Roles') },
+      { path: '/admin/templates', element: withAccess(<AdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
+      { path: '/admin/certificates', element: withAccess(<AdminCertificates />, ADMIN_ROLES, 'Edit Tests') },
+      { path: '/admin/reports', element: withAccess(<AdminReports />, ADMIN_ROLES, 'Generate Reports') },
+      { path: '/admin/courses', element: withAccess(<AdminCourses />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
+      { path: '/admin/user-groups', element: withAccess(<AdminUserGroups />, ADMIN_ROLES, 'Manage Users') },
+      { path: '/admin/settings', element: withAccess(<AdminSettings />, ADMIN_ROLES, 'System Settings') },
+      { path: '/admin/surveys', element: withAccess(<AdminSurveys />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
+      { path: '/admin/predefined-reports', element: withAccess(<AdminPredefinedReports />, ADMIN_ROLES, 'Generate Reports') },
+      { path: '/admin/favorite-reports', element: withAccess(<AdminFavoriteReports />, ADMIN_ROLES, 'Generate Reports') },
+      { path: '/admin/report-builder', element: withAccess(<AdminCustomReports />, ADMIN_ROLES, 'Generate Reports') },
+      { path: '/admin/integrations', element: withAccess(<AdminIntegrations />, ADMIN_ROLES, 'System Settings') },
+      { path: '/admin/maintenance', element: withAccess(<AdminMaintenance />, ADMIN_ROLES, 'System Settings') },
+      { path: '/admin/subscribers', element: withAccess(<AdminSubscribers />, ADMIN_ROLES, 'System Settings') },
+      { path: '/admin/audit-log', element: withAccess(<AdminAuditLog />, ADMIN_ROLES, 'View Audit Log') },
+    ],
+  },
+
+  { path: '*', element: <NotFound /> },
+]
+
+// Walks a route element (through wrappers such as withAccess/ErrorBoundary) and
+// starts the import of every lazy page it renders.
+function preloadElement(element) {
+  if (!React.isValidElement(element)) return
+  if (typeof element.type?.preload === 'function') {
+    element.type.preload().catch(() => {
+      // The real render retries the import and reports chunk failures.
+    })
+  }
+  React.Children.forEach(element.props?.children, preloadElement)
+}
+
+// Called from main.jsx before the first render so the current page's chunk
+// downloads in parallel with auth/me and permissions instead of after them.
+export function preloadRouteChunk(pathname) {
+  try {
+    const matches = matchRoutes(routes, pathname) || []
+    matches.forEach(({ route }) => preloadElement(route.element))
+  } catch {
+    // Preloading is an optimisation only.
+  }
+}
+
 const router = createBrowserRouter(
-  [
-    { path: '/welcome', element: <ErrorBoundary><Landing /></ErrorBoundary> },
-    { path: '/login', element: <ErrorBoundary><Login /></ErrorBoundary> },
-    { path: '/signup', element: <ErrorBoundary><SignUp /></ErrorBoundary> },
-    { path: '/forgot-password', element: <ErrorBoundary><ForgotPassword /></ErrorBoundary> },
-    { path: '/reset-password', element: <ErrorBoundary><ResetPassword /></ErrorBoundary> },
-    { path: '/maintenance', element: <ErrorBoundary><Maintenance /></ErrorBoundary> },
-    { path: '/exams', element: <LegacyLearnerTestsRedirect /> },
-    { path: '/exams/:examId', element: <LegacyLearnerTestDetailRedirect /> },
-    { path: '/system-check/:examId', element: <LegacyLearnerSystemCheckRedirect /> },
-    { path: '/verify-identity/:examId', element: <LegacyLearnerVerifyIdentityRedirect /> },
-    { path: '/rules/:examId', element: <LegacyLearnerRulesRedirect /> },
-    { path: '/exam/:attemptId', element: <LegacyAttemptTakeRedirect /> },
-    { path: '/admin/exams', element: <Navigate to="/admin/tests" replace /> },
-    { path: '/admin/exams/:id', element: <LegacyTestDetailRedirect /> },
-    { path: '/admin/exams/:id/manage', element: <LegacyTestDetailRedirect /> },
-    { path: '/admin/exams/new', element: <Navigate to="/admin/tests/new" replace /> },
-    { path: '/admin/exams/:id/edit', element: <LegacyTestEditRedirect /> },
-    { path: '/admin/tests/:id', element: <LegacyTestDetailRedirect /> },
-    { path: '/admin/new', element: <Navigate to="/admin/tests/new" replace /> },
-    { path: '/admin/schedules', element: <Navigate to="/admin/sessions" replace /> },
-    { path: '/admin/testing-sessions', element: <Navigate to="/admin/sessions" replace /> },
-    { path: '/admin/roles-permissions', element: <Navigate to="/admin/roles" replace /> },
-
-    {
-      element: <AuthenticatedLayout />,
-      children: [
-        { path: '/change-password', element: <ChangePassword /> },
-        { path: '/access-denied', element: <AccessDenied /> },
-
-        { path: '/', element: withAccess(<HomeRoute />, undefined, 'View Dashboard') },
-        { path: '/tests', element: withAccess(<Exams />, undefined, 'Take Tests') },
-        { path: '/tests/:testId', element: <ExamInstructions /> },
-        { path: '/training', element: withAccess(<TrainingCourses />, LEARNER_ROLES) },
-        { path: '/surveys', element: withAccess(<MySurveys />, LEARNER_ROLES) },
-        { path: '/tests/:testId/system-check', element: <SystemCheckPage /> },
-        { path: '/tests/:testId/verify-identity', element: <VerifyIdentityPage /> },
-        { path: '/tests/:testId/rules', element: <RulesPage /> },
-        { path: '/attempts/:attemptId/take', element: <Proctoring /> },
-        { path: '/attempts', element: withAccess(<Attempts />, undefined, 'View Own Attempts') },
-        { path: '/attempts/:id', element: <AttemptResult /> },
-        { path: '/attempt-result/:id', element: <AttemptResult /> },
-        { path: '/schedule', element: withAccess(<Schedule />, undefined, 'View Own Schedule') },
-        { path: '/profile', element: <Profile /> },
-
-        { path: '/admin', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
-        { path: '/admin/dashboard', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
-        { path: '/admin/tests', element: withAccess(<AdminExams />, ADMIN_ROLES, 'Edit Tests') },
-        { path: '/admin/tests/:id', element: <LegacyTestDetailRedirect /> },
-        { path: '/admin/tests/:id/manage', element: withAccess(<AdminManageTestPage />, ADMIN_ROLES, 'Edit Tests') },
-        { path: '/admin/tests/new', element: withAccess(<AdminNewTestWizard />, ADMIN_ROLES, 'Create Tests') },
-        { path: '/admin/tests/:id/edit', element: withAccess(<AdminNewTestWizard />, ADMIN_ROLES, 'Edit Tests') },
-        { path: '/admin/attempts/:attemptId/videos', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
-        { path: '/admin/videos/:attemptId', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
-        { path: '/admin/videos', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
-        { path: '/admin/categories', element: withAccess(<AdminCategories />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Categories') },
-        { path: '/admin/grading-scales', element: withAccess(<AdminGradingScales />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Grading Scales') },
-        { path: '/admin/question-pools', element: withAccess(<AdminQuestionPools />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
-        { path: '/admin/question-pools/:id', element: withAccess(<QuestionPoolDetail />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
-        { path: '/admin/sessions', element: withAccess(<AdminTestingSessions />, ADMIN_OR_INSTRUCTOR_ROLES, 'Assign Schedules') },
-        { path: '/admin/candidates', element: withAccess(<AdminCandidates />, ANALYSIS_ROLES, 'View Attempt Analysis') },
-        { path: '/admin/attempt-analysis', element: withAccess(<AdminAttemptAnalysis />, ANALYSIS_ROLES, 'View Attempt Analysis') },
-        { path: '/admin/live-monitor', element: withAccess(<AdminLiveMonitor />, ANALYSIS_ROLES, 'View Attempt Analysis') },
-        { path: '/admin/users', element: withAccess(<AdminUsers />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Users') },
-        { path: '/admin/roles', element: withAccess(<AdminRolesPermissions />, SUPER_ADMIN, 'Manage Roles') },
-        { path: '/admin/templates', element: withAccess(<AdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
-        { path: '/admin/certificates', element: withAccess(<AdminCertificates />, ADMIN_ROLES, 'Edit Tests') },
-        { path: '/admin/reports', element: withAccess(<AdminReports />, ADMIN_ROLES, 'Generate Reports') },
-        { path: '/admin/courses', element: withAccess(<AdminCourses />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
-        { path: '/admin/user-groups', element: withAccess(<AdminUserGroups />, ADMIN_ROLES, 'Manage Users') },
-        { path: '/admin/settings', element: withAccess(<AdminSettings />, ADMIN_ROLES, 'System Settings') },
-        { path: '/admin/surveys', element: withAccess(<AdminSurveys />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
-        { path: '/admin/predefined-reports', element: withAccess(<AdminPredefinedReports />, ADMIN_ROLES, 'Generate Reports') },
-        { path: '/admin/favorite-reports', element: withAccess(<AdminFavoriteReports />, ADMIN_ROLES, 'Generate Reports') },
-        { path: '/admin/report-builder', element: withAccess(<AdminCustomReports />, ADMIN_ROLES, 'Generate Reports') },
-        { path: '/admin/integrations', element: withAccess(<AdminIntegrations />, ADMIN_ROLES, 'System Settings') },
-        { path: '/admin/maintenance', element: withAccess(<AdminMaintenance />, ADMIN_ROLES, 'System Settings') },
-        { path: '/admin/subscribers', element: withAccess(<AdminSubscribers />, ADMIN_ROLES, 'System Settings') },
-        { path: '/admin/audit-log', element: withAccess(<AdminAuditLog />, ADMIN_ROLES, 'View Audit Log') },
-      ],
-    },
-
-    { path: '*', element: <NotFound /> },
-  ],
+  routes,
   {
     future: {
       v7_startTransition: true,
