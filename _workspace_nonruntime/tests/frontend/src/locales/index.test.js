@@ -4,9 +4,16 @@ import { languages, loadLocale, rtlLanguages } from './index'
 import en from './en.json'
 import ar from './ar.json'
 import ur from './ur.json'
+import am from './am.json'
+import id from './id.json'
+import si from './si.json'
+import ne from './ne.json'
+import hi from './hi.json'
+import fil from './fil.json'
+import bn from './bn.json'
 
-// Locales checked for key parity with en (add a locale here once backfilled).
-const checkedLocales = { ar, ur }
+// Locales checked for key parity with en (every non-en locale).
+const checkedLocales = { ar, ur, am, id, si, ne, hi, fil, bn }
 
 // useLanguage.js derives `dir` purely from rtlLanguages, while
 // applyDocumentAttributes() sets document.documentElement.dir from each
@@ -30,7 +37,7 @@ describe('rtlLanguages / languages dir consistency', () => {
   })
 })
 
-describe('ar/ur translation completeness', () => {
+describe('translation completeness', () => {
   const enKeys = Object.keys(en)
 
   it.each(Object.keys(checkedLocales))('%s has no keys missing relative to en', (locale) => {
