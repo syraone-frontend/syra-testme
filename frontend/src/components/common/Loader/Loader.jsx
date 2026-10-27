@@ -1,5 +1,6 @@
 import React from 'react'
 import useLanguage from '../../../hooks/useLanguage'
+import { PRODUCT_NAME } from '../../../config/brand'
 import styles from './Loader.module.scss'
 
 /**
@@ -31,7 +32,7 @@ export default function Loader({ size = 40, label, fullPage = false }) {
             <span className={styles.brandMark}>S</span>
             <span className={styles.brandTextWrap}>
               <span className={styles.brandKicker}>{t('loader_brand_tagline')}</span>
-              <span className={styles.brandText}>syra</span>
+              <span className={styles.brandText}>{PRODUCT_NAME}</span>
             </span>
           </div>
         )}

@@ -206,4 +206,15 @@ describe('Login page', () => {
       expect(screen.getByRole('button', { name: 'Sign In' }).disabled).toBe(true)
     })
   })
+
+  it('shows VAR EXAM as the product name', () => {
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Login />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('heading', { level: 1, name: 'VAR EXAM' })).toBeTruthy()
+    expect(screen.queryByText(/^syra$/i)).toBeNull()
+  })
 })

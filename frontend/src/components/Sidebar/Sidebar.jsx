@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import useAuth from '../../hooks/useAuth'
 import useLanguage from '../../hooks/useLanguage'
 import styles from './Sidebar.module.scss'
+import { PRODUCT_NAME } from '../../config/brand'
 
 const Icon = ({ d, size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -212,7 +213,7 @@ export default function Sidebar({ collapsed = false, mobileOpen = false, onClose
             <Link to={dashboardPath} className={styles.brandLink} onClick={handleNavigate}>
               <span className={styles.brandLogo}>S</span>
               <span className={styles.brandTextWrap}>
-                <span className={styles.brandText}>syra</span>
+                <span className={styles.brandText}>{PRODUCT_NAME}</span>
               </span>
             </Link>
             <button
@@ -310,7 +311,7 @@ export default function Sidebar({ collapsed = false, mobileOpen = false, onClose
         <div className={styles.sidebarFooter}>
           <div className={styles.versionRow}>
             <span className={styles.statusDot} aria-hidden="true" />
-            <span className={styles.version}>syra v1.0</span>
+            <span className={styles.version}>{PRODUCT_NAME}</span>
           </div>
           <span className={styles.footerMeta}>{t('sidebar_secure_workspace')}</span>
         </div>

@@ -99,8 +99,15 @@
     setTimeout(nudge, 200);
     setTimeout(nudge, 900);
   }
+  // Hide the "Built with Spline" badge: it lives in the viewer's shadow root as #logo.
+  // Goes around the scene's attribution setting (owner's call). Re-runs on every scene load.
+  function hideSplineBadge() {
+    try {
+      viewer.shadowRoot?.querySelector("#logo")?.remove();
+    } catch (e) { /* badge removal is best-effort */ }
+  }
   if (viewer) {
-    viewer.addEventListener("load", onViewerReady);   // spline-viewer fires 'load'
+    viewer.addEventListener("load", () => { hideSplineBadge(); setTimeout(hideSplineBadge, 500); onViewerReady(); });   // spline-viewer fires 'load'
   }
   window.addEventListener("load", () => setTimeout(onViewerReady, 400));
   setTimeout(onViewerReady, 2500); // fallback if events don't fire

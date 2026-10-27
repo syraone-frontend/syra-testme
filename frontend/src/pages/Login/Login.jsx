@@ -8,6 +8,7 @@ import useLanguage from '../../hooks/useLanguage'
 import useCooldown from '../../hooks/useCooldown'
 import { readRetryAfterSeconds } from '../../utils/rateLimit'
 import { resolvePostLoginPath } from '../../utils/postLoginRedirect'
+import { PRODUCT_NAME } from '../../config/brand'
 import styles from './Login.module.scss'
 
 const apiBaseURL = (import.meta.env.VITE_API_BASE_URL || '/api/').replace(/\/?$/, '/')
@@ -369,7 +370,7 @@ export default function Login() {
                 fill="#fff" fontSize="22" fontWeight="800" fontFamily="system-ui">S</text>
             </svg>
           </div>
-          <h1 className={styles.title}>syra</h1>
+          <h1 className={styles.title}>{PRODUCT_NAME}</h1>
           <p className={styles.subtitle}>{t('login_subtitle')}</p>
         </div>
 

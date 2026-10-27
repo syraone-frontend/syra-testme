@@ -1509,8 +1509,3 @@ body {
 }
 #robot-hint .rh-track { width: 1px; height: 40px; background: linear-gradient(var(--cyan), transparent); position: relative; overflow: hidden; }
 #robot-hint .rh-track::after { content: ""; position: absolute; top: -50%; left: 0; width: 1px; height: 50%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); animation: drop 2.2s ease-in-out infinite; }
-/* cover the Spline watermark corner discreetly */
-#robot-logo-cover {
-  position: absolute; right: 0; bottom: 0; width: 160px; height: 52px;
-  background: linear-gradient(135deg, transparent, var(--bg) 60%); pointer-events: none;
-}

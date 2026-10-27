@@ -1,10 +1,11 @@
 import React, { useEffect } from 'react'
 import styles from './AdminPageHeader.module.scss'
+import { PRODUCT_NAME } from '../../../config/brand'
 
 export default function AdminPageHeader({ title, subtitle, children }) {
   useEffect(() => {
-    if (title) document.title = `${title} — syra`
-    return () => { document.title = 'syra' }
+    if (title) document.title = `${title} — ${PRODUCT_NAME}`
+    return () => { document.title = PRODUCT_NAME }
   }, [title])
 
   return (
