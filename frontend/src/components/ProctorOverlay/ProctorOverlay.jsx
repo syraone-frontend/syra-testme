@@ -73,6 +73,7 @@ export default function ProctorOverlay({
   token,
   onViolation,
   onForcedSubmit,
+  onPaused,
   onStreamReady,
   onScreenStreamReady,
   onRegisterScreenShareRequest,
@@ -120,11 +121,13 @@ export default function ProctorOverlay({
 
   // Refs for callback props to avoid WS teardown/reconnect on identity changes
   const onForcedSubmitRef = useRef(onForcedSubmit)
+  const onPausedRef = useRef(onPaused)
   const onRegisterScreenShareRequestRef = useRef(onRegisterScreenShareRequest)
   const onRegisterSendClientEventRef = useRef(onRegisterSendClientEvent)
   const onRegisterWsRawSendRef = useRef(onRegisterWsRawSend)
   const onScreenStreamReadyRef = useRef(onScreenStreamReady)
   useEffect(() => { onForcedSubmitRef.current = onForcedSubmit }, [onForcedSubmit])
+  useEffect(() => { onPausedRef.current = onPaused }, [onPaused])
   useEffect(() => { onRegisterScreenShareRequestRef.current = onRegisterScreenShareRequest }, [onRegisterScreenShareRequest])
   useEffect(() => { onRegisterSendClientEventRef.current = onRegisterSendClientEvent }, [onRegisterSendClientEvent])
   useEffect(() => { onRegisterWsRawSendRef.current = onRegisterWsRawSend }, [onRegisterWsRawSend])
@@ -680,6 +683,9 @@ export default function ProctorOverlay({
             intentionalCloseRef.current = false
           } else if (msg.type === 'forced_submit') {
             triggerForcedSubmitRef.current(msg.detail || t('proctor_auto_submitted'))
+          } else if (msg.type === 'paused') {
+            // The server answers every frame with this while an admin has paused the attempt.
+            onPausedRef.current?.(msg.detail)
           }
         } catch (error) {
           emitRateLimitedSystemErrorRef.current('socket_payload', error?.message || 'Received an unexpected proctoring message.', 10000)

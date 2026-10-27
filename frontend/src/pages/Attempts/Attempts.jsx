@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import useLanguage from '../../hooks/useLanguage'
 import Skeleton from '../../components/Skeleton/Skeleton'
 import { listAttempts } from '../../services/attempt.service'
-import { isAttemptCompletedStatus, normalizeAttempt } from '../../utils/assessmentAdapters'
+import { attemptStatusLabel, isAttemptCompletedStatus, normalizeAttempt } from '../../utils/assessmentAdapters'
 import { readPaginatedItems } from '../../utils/pagination'
 import styles from './Attempts.module.scss'
 
@@ -11,8 +11,6 @@ const STATUS_CLASSES = {
   SUBMITTED: styles.badgeCompleted,
   GRADED: styles.badgeCompleted,
   IN_PROGRESS: styles.badgeInProgress,
-  COMPLETED: styles.badgeCompleted,
-  TIMED_OUT: styles.badgeTimedOut,
 }
 
 const PAGE_SIZE = 20
@@ -21,6 +19,7 @@ export default function Attempts() {
   const { t } = useLanguage()
   const [attempts, setAttempts] = useState([])
   const [loading, setLoading] = useState(true)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [search, setSearch] = useState('')
   const [statusTab, setStatusTab] = useState('All')
@@ -38,6 +37,7 @@ export default function Attempts() {
 
   const loadAttempts = useCallback(async ({ allowEmptyRetry = false } = {}) => {
     setLoading(true)
+    let keepLoading = false
     try {
       const { data } = await listAttempts({ skip: 0, limit: 50 })
       const nextAttempts = readPaginatedItems(data).map(normalizeAttempt)
@@ -47,7 +47,9 @@ export default function Attempts() {
         window.clearTimeout(emptyRetryTimeoutRef.current)
         emptyRetryTimeoutRef.current = null
       }
-      if (allowEmptyRetry && nextAttempts.length === 0) {
+      keepLoading = allowEmptyRetry && nextAttempts.length === 0
+      if (!keepLoading) setHasLoadedOnce(true)
+      if (keepLoading) {
         emptyRetryTimeoutRef.current = window.setTimeout(() => {
           void loadAttempts({ allowEmptyRetry: false })
         }, 1200)
@@ -55,7 +57,7 @@ export default function Attempts() {
     } catch {
       setLoadError(t('attempts_failed_to_load'))
     } finally {
-      setLoading(false)
+      if (!keepLoading) setLoading(false)
     }
   }, [])
 
@@ -67,6 +69,9 @@ export default function Attempts() {
       }
     }
   }, [loadAttempts])
+
+  const pending = loading && !hasLoadedOnce
+  const showStats = !pending && !loadError
 
   const completed = attempts.filter((attempt) => attempt.is_completed || isAttemptCompletedStatus(attempt.status))
   const avgScore = completed.length
@@ -80,9 +85,8 @@ export default function Attempts() {
     const query = search.toLowerCase()
     const matchSearch = !query || (attempt.test_title || attempt.exam_title || '').toLowerCase().includes(query)
     let matchStatus = true
-    if (statusTab === 'Completed') matchStatus = ['SUBMITTED', 'GRADED', 'COMPLETED'].includes(attempt.status)
+    if (statusTab === 'Completed') matchStatus = isAttemptCompletedStatus(attempt.status)
     else if (statusTab === 'In Progress') matchStatus = attempt.status === 'IN_PROGRESS'
-    else if (statusTab === 'Timed Out') matchStatus = attempt.status === 'TIMED_OUT'
     return matchSearch && matchStatus
   })
 
@@ -98,9 +102,8 @@ export default function Attempts() {
 
   const tabCount = (tab) => {
     if (tab === 'All') return attempts.length
-    if (tab === 'Completed') return attempts.filter((attempt) => ['SUBMITTED', 'GRADED', 'COMPLETED'].includes(attempt.status)).length
+    if (tab === 'Completed') return attempts.filter((attempt) => isAttemptCompletedStatus(attempt.status)).length
     if (tab === 'In Progress') return attempts.filter((attempt) => attempt.status === 'IN_PROGRESS').length
-    if (tab === 'Timed Out') return attempts.filter((attempt) => attempt.status === 'TIMED_OUT').length
     return 0
   }
 
@@ -108,7 +111,6 @@ export default function Attempts() {
     if (tab === 'All') return t('all')
     if (tab === 'Completed') return t('attempts_completed')
     if (tab === 'In Progress') return t('attempts_in_progress')
-    if (tab === 'Timed Out') return t('attempts_timed_out')
     return tab
   }
 
@@ -133,7 +135,7 @@ export default function Attempts() {
   const openAttempt = (attempt) => {
     if (!attempt?.id) return
     if (attempt.status === 'IN_PROGRESS') {
-      navigate(`/attempts/${attempt.id}/take`)
+      navigate(`/attempts/${attempt.id}/take`, { state: { testId: attempt.exam_id } })
       return
     }
     navigate(`/attempts/${attempt.id}`)
@@ -151,7 +153,7 @@ export default function Attempts() {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
           </span>
           <div className={styles.statBody}>
-            <div className={styles.statValue} aria-label={STAT_LABELS.total}>{attempts.length}</div>
+            <div className={styles.statValue} aria-label={STAT_LABELS.total}>{showStats ? attempts.length : '—'}</div>
             <div className={styles.statLabel}>{t('attempts_total')}</div>
           </div>
         </div>
@@ -160,7 +162,7 @@ export default function Attempts() {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
           </span>
           <div className={styles.statBody}>
-            <div className={styles.statValue} aria-label={STAT_LABELS.completed}>{completed.length}</div>
+            <div className={styles.statValue} aria-label={STAT_LABELS.completed}>{showStats ? completed.length : '—'}</div>
             <div className={styles.statLabel}>{t('attempts_completed')}</div>
           </div>
         </div>
@@ -169,7 +171,7 @@ export default function Attempts() {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           </span>
           <div className={styles.statBody}>
-            <div className={styles.statValue} aria-label={STAT_LABELS.average}>{avgScore}%</div>
+            <div className={styles.statValue} aria-label={STAT_LABELS.average}>{showStats ? `${avgScore}%` : '—'}</div>
             <div className={styles.statLabel}>{t('attempts_avg_score')}</div>
           </div>
         </div>
@@ -178,7 +180,7 @@ export default function Attempts() {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg>
           </span>
           <div className={styles.statBody}>
-            <div className={styles.statValue} aria-label={STAT_LABELS.best}>{bestScore}%</div>
+            <div className={styles.statValue} aria-label={STAT_LABELS.best}>{showStats ? `${bestScore}%` : '—'}</div>
             <div className={styles.statLabel}>{t('attempts_best_score')}</div>
           </div>
         </div>
@@ -205,7 +207,7 @@ export default function Attempts() {
       </div>
 
       <div className={styles.statusTabs}>
-        {['All', 'Completed', 'In Progress', 'Timed Out'].map((tab) => (
+        {['All', 'Completed', 'In Progress'].map((tab) => (
           <button
             key={tab}
             type="button"
@@ -213,7 +215,7 @@ export default function Attempts() {
             onClick={() => { setStatusTab(tab); setPage(1) }}
           >
             {tabLabel(tab)}
-            <span className={styles.tabCount}>{tabCount(tab)}</span>
+            {showStats && <span className={styles.tabCount}>{tabCount(tab)}</span>}
           </button>
         ))}
       </div>
@@ -253,7 +255,7 @@ export default function Attempts() {
                   </td>
                   <td>
                     <span className={`${styles.badge} ${STATUS_CLASSES[attempt.status] || ''}`}>
-                      {attempt.status?.replace('_', ' ')}
+                      {attemptStatusLabel(attempt.status, t)}
                     </span>
                   </td>
                   <td>

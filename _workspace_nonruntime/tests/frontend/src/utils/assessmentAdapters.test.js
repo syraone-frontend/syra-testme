@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   normalizeAdminTest,
+  attemptStatusLabel,
   isAttemptCompletedStatus,
   normalizeAttempt,
   normalizeExam,
@@ -112,5 +113,12 @@ describe('assessment adapters', () => {
     expect(normalizedTest.time_limit_minutes).toBeNull()
     expect(normalizedQuestion.question_type).toBe('TRUEFALSE')
     expect(migrated.question_type).toBe('TEXT')
+  })
+
+  it('localizes attempt status labels and falls back to the raw text', () => {
+    const t = (key) => ({ status_in_progress: 'In progress' })[key] ?? key
+    expect(attemptStatusLabel('IN_PROGRESS', t)).toBe('In progress')
+    expect(attemptStatusLabel('TIMED_OUT', t)).toBe('TIMED OUT')
+    expect(attemptStatusLabel(undefined, t)).toBe('')
   })
 })

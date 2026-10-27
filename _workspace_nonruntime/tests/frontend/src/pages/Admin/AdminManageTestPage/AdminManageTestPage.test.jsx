@@ -153,6 +153,25 @@ describe('AdminManageTestPage', () => {
     generateTestReportPdfMock.mockResolvedValue({ data: new Blob(['pdf']) })
   })
 
+  it('shows real overview counts on a tab that does not load questions', async () => {
+    getTestMock.mockResolvedValue({ data: { ...adminTest, question_count: 5 } })
+    schedulesMock.mockResolvedValue({ data: [{ id: 's1', access_mode: 'OPEN' }, { id: 's2', access_mode: 'OPEN' }, { id: 's3', access_mode: 'OPEN' }] })
+    attemptsMock.mockResolvedValue({ data: [{ id: 'a1', status: 'SUBMITTED' }, { id: 'a2', status: 'SUBMITTED' }] })
+
+    renderPage(['/admin/tests/test-1/manage?tab=candidates'])
+
+    await waitFor(() => expect(attemptsMock).toHaveBeenCalled())
+    const cardValue = (label) => {
+      const cards = screen.getAllByText(label).map((el) => el.parentElement)
+      return cards.map((c) => c.textContent)
+    }
+    await waitFor(() => expect(cardValue('Questions').some((txt) => txt.includes('5'))).toBe(true))
+    await waitFor(() => expect(cardValue('Sessions').some((txt) => txt.includes('3'))).toBe(true))
+    await waitFor(() => expect(cardValue('Attempts').some((txt) => txt.includes('2'))).toBe(true))
+    expect(getQuestionsMock).not.toHaveBeenCalled()
+    expect(schedulesMock).toHaveBeenCalled()
+  })
+
   it('shows a retry path when the initial bootstrap fails', async () => {
     getTestMock
       .mockRejectedValueOnce(new Error('offline'))
@@ -285,8 +304,8 @@ describe('AdminManageTestPage', () => {
     ))
   })
 
-  it('locks report review toggles when a test is already published', async () => {
-    getTestMock.mockResolvedValueOnce({ data: { ...adminTest, status: 'PUBLISHED' } })
+  it('locks report review toggles when a test is archived', async () => {
+    getTestMock.mockResolvedValueOnce({ data: { ...adminTest, status: 'ARCHIVED' } })
 
     renderPage()
 
@@ -299,6 +318,37 @@ describe('AdminManageTestPage', () => {
     expect(screen.getByLabelText('Display score').disabled).toBe(true)
     expect(screen.getByLabelText('Configure report lifespan').disabled).toBe(true)
     expect(screen.getByLabelText('Export personal report as Excel file').disabled).toBe(true)
+  })
+
+  it('keeps report review toggles editable on a published test', async () => {
+    getTestMock.mockResolvedValueOnce({ data: { ...adminTest, status: 'PUBLISHED' } })
+
+    renderPage()
+
+    await screen.findByDisplayValue('Midterm')
+    fireEvent.click(screen.getByRole('button', { name: 'Personal report settings' }))
+    await waitFor(() => expect(screen.getByTestId('location-search').textContent).toBe('?section=personal-report'))
+
+    expect(screen.getByLabelText('Show report').disabled).toBe(false)
+    expect(screen.getByLabelText('Report content *').disabled).toBe(false)
+    expect(screen.getByLabelText('Display score').disabled).toBe(false)
+    expect(screen.getByLabelText('Configure report lifespan').disabled).toBe(false)
+    expect(screen.getByLabelText('Export personal report as Excel file').disabled).toBe(false)
+  })
+
+  it('asks to confirm before saving a published test', async () => {
+    getTestMock.mockResolvedValueOnce({ data: { ...adminTest, status: 'PUBLISHED' } })
+
+    renderPage()
+
+    await screen.findByDisplayValue('Midterm')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await screen.findByRole('button', { name: 'Confirm & save' })
+    expect(updateTestMock).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm & save' }))
+    await waitFor(() => expect(updateTestMock).toHaveBeenCalledTimes(1))
   })
 
   it('saves the latest score report customization state on an immediate save click', async () => {

@@ -1,6 +1,64 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { translateEventType, translateSeverity } from './proctoringLabels'
+import {
+  NON_VIOLATION_EVENT_TYPES,
+  isViolationEvent,
+  translateEventType,
+  translateRecordingSource,
+  translateSeverity,
+  translateUploadStatusLabel,
+} from './proctoringLabels'
+
+describe('translateUploadStatusLabel', () => {
+  it('maps each backend label to its locale key', () => {
+    const t = (key) => `t:${key}`
+    expect(translateUploadStatusLabel('Upload complete', t)).toBe('t:admin_proctoring_tab_upload_complete')
+    expect(translateUploadStatusLabel('Upload failed', t)).toBe('t:admin_proctoring_tab_upload_failed')
+    expect(translateUploadStatusLabel('Not uploaded', t)).toBe('t:admin_proctoring_tab_not_uploaded')
+    expect(translateUploadStatusLabel('Waiting to upload', t)).toBe('t:admin_proctoring_tab_waiting_upload')
+    expect(translateUploadStatusLabel('Uploading in background', t)).toBe('t:admin_proctoring_tab_uploading_background')
+    expect(translateUploadStatusLabel('Not started', t)).toBe('t:admin_proctoring_tab_not_started')
+  })
+
+  it('returns unknown labels unchanged', () => {
+    const t = vi.fn()
+    expect(translateUploadStatusLabel('Something new', t)).toBe('Something new')
+    expect(translateUploadStatusLabel('', t)).toBe('')
+    expect(t).not.toHaveBeenCalled()
+  })
+})
+
+describe('translateRecordingSource', () => {
+  it('localizes camera and screen, leaves others raw', () => {
+    const t = (key) => `t:${key}`
+    expect(translateRecordingSource('camera', t)).toBe('t:proctor_camera')
+    expect(translateRecordingSource('Screen', t)).toBe('t:proctor_screen')
+    expect(translateRecordingSource('mic', t)).toBe('mic')
+  })
+})
+
+describe('isViolationEvent', () => {
+  it('exposes the non-violation set', () => {
+    expect([...NON_VIOLATION_EVENT_TYPES].sort()).toEqual([
+      'ATTEMPT_PAUSED',
+      'ATTEMPT_RESUMED',
+      'AUTO_SUBMITTED_TIMEOUT',
+      'CERTIFICATE_REVIEW_APPROVED',
+      'CERTIFICATE_REVIEW_REJECTED',
+      'FACE_MATCH_RECOVERED',
+      'FACE_REAPPEARED',
+    ])
+  })
+
+  it('is false for VIDEO_* and the non-violation set, true otherwise', () => {
+    expect(isViolationEvent({ event_type: 'VIDEO_UPLOAD_FAILED' })).toBe(false)
+    expect(isViolationEvent({ event_type: 'video_saved' })).toBe(false)
+    expect(isViolationEvent({ event_type: 'AUTO_SUBMITTED_TIMEOUT' })).toBe(false)
+    expect(isViolationEvent({ event_type: 'CERTIFICATE_REVIEW_REJECTED' })).toBe(false)
+    expect(isViolationEvent({ event_type: 'EYE_MOVEMENT' })).toBe(true)
+    expect(isViolationEvent({})).toBe(true)
+  })
+})
 
 describe('translateEventType', () => {
   it('maps known event types to their locale keys', () => {

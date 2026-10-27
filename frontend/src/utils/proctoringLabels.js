@@ -60,3 +60,44 @@ export function translateSeverity(severity, t) {
   const key = SEVERITY_KEY_MAP[severity.toUpperCase()]
   return key ? t(key) : severity
 }
+
+// Backend sends the upload status as free-text English; keyed on the exact strings.
+const UPLOAD_STATUS_KEY_MAP = {
+  'Upload complete': 'admin_proctoring_tab_upload_complete',
+  'Upload failed': 'admin_proctoring_tab_upload_failed',
+  'Not uploaded': 'admin_proctoring_tab_not_uploaded',
+  'Waiting to upload': 'admin_proctoring_tab_waiting_upload',
+  'Uploading in background': 'admin_proctoring_tab_uploading_background',
+  'Not started': 'admin_proctoring_tab_not_started',
+}
+
+const RECORDING_SOURCE_KEY_MAP = {
+  camera: 'proctor_camera',
+  screen: 'proctor_screen',
+}
+
+export function translateUploadStatusLabel(label, t) {
+  const key = UPLOAD_STATUS_KEY_MAP[label]
+  return key ? t(key) : label
+}
+
+export function translateRecordingSource(source, t) {
+  const key = RECORDING_SOURCE_KEY_MAP[String(source || '').trim().toLowerCase()]
+  return key ? t(key) : source
+}
+
+// Mirrors the backend summary alert definition: these rows are informational, not violations.
+export const NON_VIOLATION_EVENT_TYPES = new Set([
+  'ATTEMPT_PAUSED',
+  'ATTEMPT_RESUMED',
+  'CERTIFICATE_REVIEW_APPROVED',
+  'CERTIFICATE_REVIEW_REJECTED',
+  'FACE_REAPPEARED',
+  'FACE_MATCH_RECOVERED',
+  'AUTO_SUBMITTED_TIMEOUT',
+])
+
+export function isViolationEvent(event) {
+  const type = String(event?.event_type || '').trim().toUpperCase()
+  return !type.startsWith('VIDEO_') && !NON_VIOLATION_EVENT_TYPES.has(type)
+}

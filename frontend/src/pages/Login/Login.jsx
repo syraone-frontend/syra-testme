@@ -5,7 +5,10 @@ import { jwtDecode } from 'jwt-decode'
 import { login as loginApi, setup as setupAdminApi, signupStatus as signupStatusApi } from '../../services/auth.service'
 import useAuth from '../../hooks/useAuth'
 import useLanguage from '../../hooks/useLanguage'
+import useCooldown from '../../hooks/useCooldown'
+import { readRetryAfterSeconds } from '../../utils/rateLimit'
 import { resolvePostLoginPath } from '../../utils/postLoginRedirect'
+import { PRODUCT_NAME } from '../../config/brand'
 import styles from './Login.module.scss'
 
 const apiBaseURL = (import.meta.env.VITE_API_BASE_URL || '/api/').replace(/\/?$/, '/')
@@ -67,6 +70,7 @@ export default function Login() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [devUsers, setDevUsers] = useState(DEV_USERS)
+  const { secondsLeft, start: startCooldown } = useCooldown()
   const { login } = useAuth()
   const { t } = useLanguage()
   const navigate = useNavigate()
@@ -244,6 +248,7 @@ export default function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (secondsLeft > 0) return
     const nextEmail = email.trim()
     const nextPassword = password
     setError('')
@@ -260,14 +265,16 @@ export default function Login() {
     try {
       await completeLogin(nextEmail, nextPassword)
     } catch (err) {
-      setError(getErrorMessage(err, t('login_failed')))
+      const retryAfter = err?.retryAfterSeconds ?? readRetryAfterSeconds(err)
+      if (retryAfter) startCooldown(retryAfter)
+      else setError(getErrorMessage(err, t('login_failed')))
     } finally {
       setLoading(false)
     }
   }
 
   const requestFormSubmit = (event) => {
-    if (loading) return
+    if (loading || secondsLeft > 0) return
     const form = event.currentTarget.form
     if (!form) return
     if (typeof form.requestSubmit === 'function') {
@@ -363,11 +370,11 @@ export default function Login() {
                 fill="#fff" fontSize="22" fontWeight="800" fontFamily="system-ui">S</text>
             </svg>
           </div>
-          <h1 className={styles.title}>syra</h1>
+          <h1 className={styles.title}>{PRODUCT_NAME}</h1>
           <p className={styles.subtitle}>{t('login_subtitle')}</p>
         </div>
 
-        {error && <div className={styles.error}>{error}</div>}
+        {(secondsLeft > 0 || error) && <div className={styles.error}>{secondsLeft > 0 ? t('auth_rate_limited', { seconds: secondsLeft }) : error}</div>}
 
         <div className={styles.field}>
           <label htmlFor="email">{t('email')}</label>
@@ -400,7 +407,7 @@ export default function Login() {
           </div>
         </div>
 
-        <button type="button" className={styles.btn} disabled={loading} onClick={requestFormSubmit}>
+        <button type="button" className={styles.btn} disabled={loading || secondsLeft > 0} onClick={requestFormSubmit}>
           {loading ? t('login_logging_in') : t('sign_in')}
         </button>
 

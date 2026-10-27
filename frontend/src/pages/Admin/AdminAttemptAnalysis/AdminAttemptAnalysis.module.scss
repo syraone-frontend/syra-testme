@@ -270,6 +270,10 @@
   color: var(--color-danger-text);
 }
 
+.toneNeutral {
+  color: var(--color-muted);
+}
+
 .toneInfo {
   color: var(--color-info-text);
 }
@@ -438,6 +442,10 @@
   border-inline-start-color: var(--color-info-text);
 }
 
+.eventInfo {
+  border-inline-start-color: var(--color-border);
+}
+
 .eventTime {
   font-size: 0.78rem;
   color: var(--color-muted);
@@ -482,6 +490,11 @@
 .severityLow {
   background: var(--color-info-bg);
   color: var(--color-info-text);
+}
+
+.severityInfo {
+  background: var(--color-bg);
+  color: var(--color-muted);
 }
 
 .answerIndex {

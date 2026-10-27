@@ -158,6 +158,15 @@
   box-shadow: 0 4px 24px color-mix(in srgb, var(--color-success) 10%, transparent);
 }
 
+.scoreHeroNeutral {
+  border-color: var(--color-border);
+}
+
+.scoreSkeleton {
+  margin-bottom: 1.5rem;
+  min-height: 160px;
+}
+
 .scoreHeroFail {
   background:
     linear-gradient(160deg, color-mix(in srgb, var(--color-danger) 6%, transparent), transparent 55%),
@@ -186,6 +195,12 @@
   border: 1px solid color-mix(in srgb, var(--color-success) 30%, transparent);
 }
 
+.passFailBadgeNeutral {
+  background: color-mix(in srgb, var(--color-muted) 12%, transparent);
+  color: var(--color-muted);
+  border: 1px solid color-mix(in srgb, var(--color-muted) 28%, transparent);
+}
+
 .passFailBadgeFail {
   background: color-mix(in srgb, var(--color-danger) 12%, transparent);
   color: var(--color-danger-text);
@@ -208,6 +223,16 @@
 
 .scoreRingPass {
   filter: drop-shadow(0 0 12px color-mix(in srgb, var(--color-success) 40%, transparent));
+}
+
+.scoreRingNeutral {
+  filter: none;
+}
+
+.proctoringHint {
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--color-muted);
 }
 
 .scoreRingFail {
@@ -800,4 +825,8 @@
   .reviewSaveBtn {
     width: 100%;
   }
+}
+
+.pendingReviewCard > .reportPrimaryBtn {
+  margin-top: 0.75rem;
 }

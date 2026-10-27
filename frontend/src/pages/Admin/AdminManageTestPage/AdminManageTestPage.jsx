@@ -396,7 +396,7 @@ function normalizeVideoUploadStatus(item) {
     remainingPercent: Math.max(0, 100 - uploadPercent),
     uploading: Boolean(item?.uploading),
     uploadStatus: String(item?.status || 'not_started').trim().toLowerCase() || 'not_started',
-    uploadStatusLabel: String(item?.status_label || (uploadPercent > 0 ? 'Uploading in background' : 'Not started')),
+    uploadStatusLabel: String(item?.status_label || ''),
     uploadSources: sources,
     requiredVideoSources: requiredSources,
     allRequiredVideosUploaded: Boolean(item?.all_required_uploaded),
@@ -411,7 +411,7 @@ function defaultVideoUploadStatus() {
     remainingPercent: 100,
     uploading: false,
     uploadStatus: 'not_started',
-    uploadStatusLabel: 'Not started',
+    uploadStatusLabel: '',
     uploadSources: [],
     requiredVideoSources: [],
     allRequiredVideosUploaded: false,
@@ -1191,9 +1191,10 @@ export default function AdminManageTestPage() {
 
       const needsCategories = tab === 'settings' && settingsSection === 'categories'
       const needsQuestions = tab === 'sections'
-      const needsSessions = tab === 'sessions' || tab === 'proctoring' || tab === 'candidates' || tab === 'reports'
+      // The SESSIONS and ATTEMPTS overview cards show on every tab, so both lists always load.
+      const needsSessions = true
       const needsUsers = tab === 'sessions' || tab === 'candidates' || tab === 'proctoring'
-      const needsAttempts = tab === 'candidates' || tab === 'proctoring' || tab === 'administration' || tab === 'reports'
+      const needsAttempts = true
       const tasks = []
       if (needsCategories) tasks.push(['categories', adminApi.categories(requestOptions)])
       if (needsQuestions) tasks.push(['questions', adminApi.getQuestions(id, requestOptions)])
@@ -2140,6 +2141,8 @@ export default function AdminManageTestPage() {
   const activeProctoringChecks = PROCTOR_BOOLEAN_KEYS.filter((key) => Boolean(settingsForm.proctoring_config?.[key]))
   const openSessions = sessions.filter((session) => session.access_mode === 'OPEN').length
   const restrictedSessions = sessions.filter((session) => session.access_mode === 'RESTRICTED').length
+  // Questions are only fetched on the sections tab; elsewhere use the count the test payload carries.
+  const questionCount = tab === 'sections' ? questions.length : Number(exam.question_count ?? 0)
   const manageOverviewCards = [
     {
       label: t('status'),
@@ -2148,8 +2151,8 @@ export default function AdminManageTestPage() {
     },
     {
       label: t('questions'),
-      value: questions.length,
-      helper: questions.length > 0 ? t('admin_manage_overview_questions_linked') : t('admin_manage_overview_questions_empty'),
+      value: questionCount,
+      helper: questionCount > 0 ? t('admin_manage_overview_questions_linked') : t('admin_manage_overview_questions_empty'),
     },
     {
       label: t('admin_manage_overview_sessions'),

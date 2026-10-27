@@ -4,7 +4,7 @@ import useLanguage from '../../../hooks/useLanguage'
 import { adminApi } from '../../../services/admin.service'
 import { certificateIssueRuleLabelKey } from '../../../utils/certificates'
 import { fetchAuthenticatedMediaObjectUrl, revokeObjectUrl } from '../../../utils/authenticatedMedia'
-import { translateEventType, translateSeverity } from '../../../utils/proctoringLabels'
+import { NON_VIOLATION_EVENT_TYPES, isViolationEvent, translateEventType, translateSeverity } from '../../../utils/proctoringLabels'
 import { readPaginatedItems } from '../../../utils/pagination'
 import AdminPageHeader from '../AdminPageHeader/AdminPageHeader'
 import styles from './AdminAttemptAnalysis.module.scss'
@@ -35,6 +35,11 @@ function certificateDecisionLabel(value, t) {
   return t ? t('admin_analysis_not_required') : 'Not required'
 }
 
+// Informational rows (e.g. the timeout note) get the neutral style instead of their stored severity.
+function timelineSeverity(event) {
+  return NON_VIOLATION_EVENT_TYPES.has(String(event?.event_type || '').trim().toUpperCase()) ? 'info' : event?.severity
+}
+
 function evidenceKeyForEvent(event, index) {
   return String(event?.id || event?.meta?.evidence || index)
 }
@@ -50,6 +55,7 @@ export default function AdminAttemptAnalysis() {
   const [selectedId, setSelectedId] = useState(searchParams.get('id') || '')
   const [attempt, setAttempt] = useState(null)
   const [events, setEvents] = useState([])
+  const [summary, setSummary] = useState(null)
   const [tab, setTab] = useState('Overview')
   const [listLoading, setListLoading] = useState(true)
   const [loading, setLoading] = useState(false)
@@ -68,6 +74,9 @@ export default function AdminAttemptAnalysis() {
   const listAbortRef = useRef(null)
   const detailAbortRef = useRef(null)
   const evidenceAbortRef = useRef(null)
+  // The attempt on screen now; late responses for an earlier selection are dropped.
+  const selectedIdRef = useRef(selectedId)
+  useEffect(() => { selectedIdRef.current = selectedId }, [selectedId])
   const [listReloadKey, setListReloadKey] = useState(0)
   const [detailReloadKey, setDetailReloadKey] = useState(0)
 
@@ -120,6 +129,7 @@ export default function AdminAttemptAnalysis() {
       if (!selectedId) {
         setAttempt(null)
         setEvents([])
+        setSummary(null)
         setAnswers([])
         setDetailError('')
         setDetailWarning('')
@@ -137,12 +147,14 @@ export default function AdminAttemptAnalysis() {
       setSelectedEvidence(null)
       setAttempt(null)
       setEvents([])
+      setSummary(null)
       setAnswers([])
 
-      const [attemptResponse, eventsResponse, answersResponse] = await Promise.allSettled([
+      const [attemptResponse, eventsResponse, answersResponse, summaryResponse] = await Promise.allSettled([
         adminApi.getAttempt(selectedId, { signal: controller.signal }),
         adminApi.getAttemptEvents(selectedId, { signal: controller.signal }),
         adminApi.getAttemptAnswers(selectedId, { signal: controller.signal }),
+        adminApi.getAttemptSummary(selectedId, { signal: controller.signal }),
       ])
 
       if (controller.signal.aborted) return
@@ -156,10 +168,12 @@ export default function AdminAttemptAnalysis() {
       setAttempt(attemptResponse.value.data || null)
       setEvents(eventsResponse.status === 'fulfilled' ? eventsResponse.value.data || [] : [])
       setAnswers(answersResponse.status === 'fulfilled' ? answersResponse.value.data || [] : [])
+      setSummary(summaryResponse.status === 'fulfilled' ? summaryResponse.value.data || null : null)
 
       const missingSections = []
       if (eventsResponse.status !== 'fulfilled') missingSections.push(t('admin_analysis_timeline_and_evidence'))
       if (answersResponse.status !== 'fulfilled') missingSections.push(t('admin_analysis_answers_section'))
+      if (summaryResponse.status !== 'fulfilled') missingSections.push(t('admin_analysis_integrity_summary_section'))
       if (missingSections.length > 0) {
         setDetailWarning(`${t('admin_analysis_partial_load_warning')} (${missingSections.join(', ')})`)
       }
@@ -316,11 +330,27 @@ export default function AdminAttemptAnalysis() {
     return () => window.removeEventListener('keydown', handleEscape)
   }, [selectedEvidence])
 
-  const highCount = events.filter((event) => event.severity === 'HIGH').length
-  const medCount = events.filter((event) => event.severity === 'MEDIUM').length
-  const lowCount = events.filter((event) => event.severity === 'LOW').length
-  const integrity = Math.max(0, 100 - highCount * 18 - medCount * 9 - lowCount * 3)
-  const integrityToneClass = integrity >= 70 ? styles.toneGood : integrity >= 40 ? styles.toneWarn : styles.toneBad
+  // Counts and integrity come from the backend summary, never from the raw event rows.
+  const severityCounts = summary?.severity_counts || {}
+  const highCount = Number(severityCounts.HIGH || 0)
+  const medCount = Number(severityCounts.MEDIUM || 0)
+  const lowCount = Number(severityCounts.LOW || 0)
+  const violationTotal = Number(summary?.total_events || 0)
+  const countText = (value) => (summary ? value : '—')
+  // LOW is not weighted, matching the dashboard and the candidates page.
+  let integrityText = '—'
+  let integrityToneClass = styles.toneNeutral
+  if (summary) {
+    if (attempt?.status === 'IN_PROGRESS') {
+      integrityText = t('status_in_progress')
+    } else if (attempt?.precheck_passed_at == null && violationTotal === 0 && Number(summary.saved_recordings || 0) === 0) {
+      integrityText = t('admin_analysis_integrity_no_data')
+    } else {
+      const integrity = Math.max(0, Math.min(100, 100 - highCount * 18 - medCount * 9))
+      integrityText = `${integrity}%`
+      integrityToneClass = integrity >= 70 ? styles.toneGood : integrity >= 40 ? styles.toneWarn : styles.toneBad
+    }
+  }
 
   const buildHeatmap = () => {
     if (!attempt?.started_at || events.length === 0) return Array(15).fill(0)
@@ -342,7 +372,7 @@ export default function AdminAttemptAnalysis() {
   const heatmap = buildHeatmap()
   const maxBucket = Math.max(1, ...heatmap)
   const violationCounts = {}
-  events.forEach((event) => {
+  events.filter(isViolationEvent).forEach((event) => {
     const key = event.event_type || 'unknown'
     if (!violationCounts[key]) violationCounts[key] = { type: key, severity: event.severity, count: 0 }
     violationCounts[key].count += 1
@@ -367,19 +397,30 @@ export default function AdminAttemptAnalysis() {
 
   const handleCertificateDecision = async (decision) => {
     if (!selectedId) return
+    const reviewedId = selectedId
+    const stillSelected = () => selectedIdRef.current === reviewedId
     setReviewBusy(true)
     setReviewError('')
     setReviewNotice('')
     try {
-      const { data } = await adminApi.reviewAttemptCertificate(selectedId, decision)
+      const { data } = await adminApi.reviewAttemptCertificate(reviewedId, decision)
+      if (!stillSelected()) return
       setAttempt(data || null)
+      // The decision writes a review event; refresh the summary and timeline without a full reload.
+      const [eventsResponse, summaryResponse] = await Promise.allSettled([
+        adminApi.getAttemptEvents(reviewedId),
+        adminApi.getAttemptSummary(reviewedId),
+      ])
+      if (!stillSelected()) return
+      if (eventsResponse.status === 'fulfilled') setEvents(eventsResponse.value.data || [])
+      if (summaryResponse.status === 'fulfilled') setSummary(summaryResponse.value.data || null)
       setReviewNotice(
         decision === 'APPROVED'
           ? t('admin_analysis_certificate_approved_notice')
           : t('admin_analysis_certificate_rejected_notice'),
       )
     } catch (err) {
-      setReviewError(resolveError(err, t('admin_analysis_save_review_error')))
+      if (stillSelected()) setReviewError(resolveError(err, t('admin_analysis_save_review_error')))
     } finally {
       setReviewBusy(false)
     }
@@ -457,7 +498,7 @@ export default function AdminAttemptAnalysis() {
             </div>
             <div className={styles.gaugeWrap}>
               <div className={styles.gaugeLabel}>{t('admin_analysis_integrity')}</div>
-              <div className={`${styles.gaugeValue} ${integrityToneClass}`}>{integrity}%</div>
+              <div className={`${styles.gaugeValue} ${integrityToneClass}`}>{integrityText}</div>
             </div>
           </div>
 
@@ -508,23 +549,23 @@ export default function AdminAttemptAnalysis() {
               <div className={styles.metricLabel}>{t('admin_analysis_score')}</div>
             </div>
             <div className={styles.metric}>
-              <div className={styles.metricValue}>{events.length}</div>
+              <div className={styles.metricValue}>{countText(violationTotal)}</div>
               <div className={styles.metricLabel}>{t('admin_analysis_violations')}</div>
             </div>
             <div className={styles.metric}>
-              <div className={`${styles.metricValue} ${styles.toneBad}`}>{highCount}</div>
+              <div className={`${styles.metricValue} ${styles.toneBad}`}>{countText(highCount)}</div>
               <div className={styles.metricLabel}>{t('admin_analysis_high')}</div>
             </div>
             <div className={styles.metric}>
-              <div className={`${styles.metricValue} ${styles.toneWarn}`}>{medCount}</div>
+              <div className={`${styles.metricValue} ${styles.toneWarn}`}>{countText(medCount)}</div>
               <div className={styles.metricLabel}>{t('admin_analysis_medium')}</div>
             </div>
             <div className={styles.metric}>
-              <div className={`${styles.metricValue} ${styles.toneInfo}`}>{lowCount}</div>
+              <div className={`${styles.metricValue} ${styles.toneInfo}`}>{countText(lowCount)}</div>
               <div className={styles.metricLabel}>{t('admin_analysis_low')}</div>
             </div>
             <div className={styles.metric}>
-              <div className={`${styles.metricValue} ${integrityToneClass}`}>{integrity}%</div>
+              <div className={`${styles.metricValue} ${integrityToneClass}`}>{integrityText}</div>
               <div className={styles.metricLabel}>{t('admin_analysis_integrity')}</div>
             </div>
           </div>
@@ -604,12 +645,12 @@ export default function AdminAttemptAnalysis() {
                 <div className={styles.empty}>{t('admin_analysis_no_events')}</div>
               ) : (
                 events.map((event, index) => (
-                  <div key={`${event.id || event.occurred_at || index}`} className={`${styles.timelineEvent} ${getSeverityClass('event', event.severity, styles)}`}>
+                  <div key={`${event.id || event.occurred_at || index}`} className={`${styles.timelineEvent} ${getSeverityClass('event', timelineSeverity(event), styles)}`}>
                     <div className={styles.eventTime}>{formatTime(event.occurred_at)}</div>
                     <div className={styles.eventContent}>
                       <div className={styles.eventType}>
                         {translateEventType(event.event_type, t)}{' '}
-                        <span className={`${styles.severityBadge} ${getSeverityClass('severity', event.severity, styles)}`}>{translateSeverity(event.severity, t)}</span>
+                        <span className={`${styles.severityBadge} ${getSeverityClass('severity', timelineSeverity(event), styles)}`}>{translateSeverity(event.severity, t)}</span>
                       </div>
                       <div className={styles.eventDetail}>
                         {event.detail || formatConfidence(event.ai_confidence, t)}

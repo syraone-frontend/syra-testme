@@ -291,11 +291,17 @@ export function AuthProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clearAuthState, initialTokens, refreshAccessToken, fetchCurrentUser]);
 
+  // permissions/public depends only on the caller's role, so key the fetch on
+  // identity values instead of the user/tokens objects: auth/me replacing the
+  // JWT-seeded user with an equal id/role must not trigger a second request.
+  const permissionsUserId = user?.id;
+  const permissionsUserRole = user?.role;
+  const permissionsAccessToken = tokens?.access_token;
   useEffect(() => {
     let cancelled = false;
 
     async function loadPermissions() {
-      if (!user || !tokens?.access_token) {
+      if ((!permissionsUserId && !permissionsUserRole) || !permissionsAccessToken) {
         if (!cancelled) {
           setPermissionRows([]);
           setPermissionsLoading(false);
@@ -310,7 +316,7 @@ export function AuthProvider({ children }) {
       try {
         const permissionsUrl = resolveApiUrl('admin-settings/permissions/public');
         const { data } = await axios.get(permissionsUrl, {
-          headers: { Authorization: `Bearer ${tokens.access_token}` },
+          headers: { Authorization: `Bearer ${permissionsAccessToken}` },
           timeout: 10000,
         });
         if (!cancelled) {
@@ -332,7 +338,7 @@ export function AuthProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [user, tokens]);
+  }, [permissionsUserId, permissionsUserRole, permissionsAccessToken]);
 
   /**
    * Store tokens after a successful login.

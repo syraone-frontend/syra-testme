@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { getAttempt } from '../../services/attempt.service'
 import { getTest } from '../../services/test.service'
-import { setAttemptId } from '../../utils/attemptSession'
+import { setAttemptId, setAttemptTestId } from '../../utils/attemptSession'
 import { resolveAttempt } from '../../utils/journeyAttempt'
 import ExamJourneyStepper from '../../components/ExamJourneyStepper/ExamJourneyStepper'
 import { getJourneyRequirements } from '../../utils/proctoringRequirements'
@@ -187,6 +187,7 @@ export default function RulesPage() {
       }
 
       setAttemptId(attemptId)
+      setAttemptTestId(testId)
 
       // System check requests the initial screen share. The exam page re-prompts
       // only if that share is missing or gets interrupted.
@@ -203,7 +204,7 @@ export default function RulesPage() {
         }
       }
 
-      navigate(`/attempts/${attemptId}/take`)
+      navigate(`/attempts/${attemptId}/take`, { state: { testId } })
     } catch (err) {
       setError(err.response?.data?.detail || t('rules_start_failed'))
     } finally {

@@ -154,6 +154,7 @@ export default function AdminCandidates() {
   const [csvRows, setCsvRows] = useState([])
   const [importing, setImporting] = useState(false)
   const [importMsg, setImportMsg] = useState('')
+  const [importWarning, setImportWarning] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [accessDenied, setAccessDenied] = useState(false)
   const [search, setSearch] = useState('')
@@ -403,6 +404,7 @@ export default function AdminCandidates() {
       try {
         const rows = parseCSV(loadEvent.target.result)
         setCsvRows(rows)
+        setImportWarning(false)
         setImportMsg(rows.length ? '' : t('admin_candidates_no_csv_rows'))
       } catch {
         setCsvRows([])
@@ -415,6 +417,7 @@ export default function AdminCandidates() {
   const clearImportPreview = () => {
     setCsvRows([])
     setImportMsg('')
+    setImportWarning(false)
     if (fileRef.current) {
       fileRef.current.value = ''
     }
@@ -428,14 +431,35 @@ export default function AdminCandidates() {
     }
     setImporting(true)
     setImportMsg('')
+    setImportWarning(false)
     try {
       const { data } = await adminApi.importAttempts(csvRows)
-      setImportMsg(`${t('admin_candidates_imported')} ${data.length} ${t('admin_candidates_results_successfully')}`)
-      setCsvRows([])
-      if (fileRef.current) fileRef.current.value = ''
+      const sent = csvRows.length
+      const imported = Array.isArray(data) ? data.length : 0
+      const skipped = sent - imported
+      if (skipped <= 0) {
+        setImportMsg(`${t('admin_candidates_imported')} ${imported} ${t('admin_candidates_results_successfully')}`)
+        setImportWarning(false)
+        setCsvRows([])
+        if (fileRef.current) fileRef.current.value = ''
+      } else {
+        setImportMsg(t('admin_candidates_import_partial', { imported, sent, skipped }))
+        setImportWarning(true)
+        // Student-id rows can be matched to the returned attempts; keep the skipped ones in the preview.
+        const rowTitle = (row) => row.test_title || row.exam_title || ''
+        const createdKeys = new Set((data || []).map((item) => `${item.user_student_id}|${item.test_title || item.exam_title || ''}`))
+        const skippedRows = csvRows.filter((row) => !createdKeys.has(`${row.user_id}|${rowTitle(row)}`))
+        if (skippedRows.length === skipped) {
+          setCsvRows(skippedRows)
+        } else {
+          setCsvRows([])
+          if (fileRef.current) fileRef.current.value = ''
+        }
+      }
       await load()
     } catch (error) {
       setImportMsg(error.response?.data?.detail || t('admin_candidates_import_failed'))
+      setImportWarning(false)
     } finally {
       setImporting(false)
     }
@@ -830,7 +854,7 @@ export default function AdminCandidates() {
             {missingImportColumns.length > 0 && csvRows.length > 0 && (
               <div className={styles.importError}>{t('admin_candidates_missing_columns')}: {missingImportColumns.join(', ')}</div>
             )}
-            {importMsg && <div className={styles.importMsg} aria-live="polite">{importMsg}</div>}
+            {importMsg && <div className={importWarning ? styles.importError : styles.importMsg} aria-live="polite">{importMsg}</div>}
           </div>
 
           {csvRows.length > 0 && (

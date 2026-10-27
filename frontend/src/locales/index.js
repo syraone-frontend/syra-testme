@@ -1,15 +1,29 @@
 import en from './en.json';
-import ar from './ar.json';
-import ur from './ur.json';
-import am from './am.json';
-import id from './id.json';
-import si from './si.json';
-import ne from './ne.json';
-import hi from './hi.json';
-import fil from './fil.json';
-import bn from './bn.json';
 
-export const translations = { en, ar, ur, am, id, si, ne, hi, fil, bn };
+// English ships in the entry chunk; every other dictionary is its own lazy
+// chunk (ar-*.js, ur-*.js, ...) fetched on demand by loadLocale().
+const localeLoaders = import.meta.glob(['./*.json', '!./en.json'], { import: 'default' });
+const localeCache = { en: Promise.resolve(en) };
+
+export { en };
+
+/**
+ * Resolve a locale dictionary, loading its chunk once and caching it.
+ *
+ * @param {string} code
+ * @returns {Promise<object>}
+ */
+export function loadLocale(code) {
+  if (localeCache[code]) return localeCache[code];
+  const loader = localeLoaders[`./${code}.json`];
+  if (!loader) return Promise.reject(new Error(`Unknown locale: ${code}`));
+  localeCache[code] = loader().catch((error) => {
+    // Let a later call retry a failed chunk download.
+    delete localeCache[code];
+    throw error;
+  });
+  return localeCache[code];
+}
 
 export const languages = [
   { code: 'en', name: 'English', nativeName: 'English', dir: 'ltr', fontFamily: null },

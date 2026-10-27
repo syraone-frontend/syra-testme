@@ -58,4 +58,16 @@ describe('Sidebar role visibility', () => {
     await waitFor(() => expect(screen.getByText('Manage Tests')).toBeTruthy())
     expect(screen.getAllByText('Testing Center').length).toBeGreaterThan(0)
   })
+
+  it('shows the VAR EXAM product name without a version number', () => {
+    useAuthMock.mockReturnValue({ user: { role: 'ADMIN' }, hasPermission: () => true })
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Sidebar />
+      </MemoryRouter>
+    )
+    expect(screen.getAllByText('VAR EXAM').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/syra v1\.0/i)).toBeNull()
+    expect(screen.queryByText(/^syra$/i)).toBeNull()
+  })
 })

@@ -323,4 +323,71 @@ describe('AdminNewTestWizard', () => {
     expect(schedulesMock).toHaveBeenCalledTimes(1)
   })
 
+  const CONFLICT = { response: { status: 409, data: { detail: 'A test with this name already exists in this module' } } }
+
+  it('shows the 409 detail from autosave and returns to the first step', async () => {
+    getTestMock.mockResolvedValue({
+      data: {
+        id: 'test-1',
+        name: 'Existing Test',
+        type: 'MCQ',
+        status: 'DRAFT',
+        course_id: 'course-1',
+        node_id: 'node-1',
+        attempts_allowed: 1,
+        time_limit_minutes: 30,
+        runtime_settings: {},
+        proctoring_config: {},
+        certificate: null,
+      },
+    })
+    renderWizard('/admin/tests/test-1/edit', '/admin/tests/:id/edit')
+
+    await screen.findByLabelText(/Test Name/i)
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }))
+    await waitFor(() => expect(screen.getByText('Test Creation Method')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Proctoring & Test Settings' })).toBeTruthy())
+
+    updateTestMock.mockRejectedValue(CONFLICT)
+    fireEvent.click(screen.getByText('Head Pose Detection'))
+
+    expect(await screen.findByText(CONFLICT.response.data.detail, {}, { timeout: 4000 })).toBeTruthy()
+    expect(await screen.findByLabelText(/Test Name/i)).toBeTruthy()
+  }, 15000)
+
+  it('shows the 409 detail when creating the test on the questions step', async () => {
+    // Creation succeeds without an id on steps 1-3 so the questions step has to create the test itself.
+    createTestMock
+      .mockResolvedValueOnce({ data: {} })
+      .mockResolvedValueOnce({ data: {} })
+      .mockResolvedValueOnce({ data: {} })
+      .mockRejectedValue(CONFLICT)
+    renderWizard()
+
+    fireEvent.change(await screen.findByLabelText(/Test Name/i), { target: { value: 'Core Cycle Test' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }))
+    await waitFor(() => expect(screen.getByText('Test Creation Method')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Proctoring & Test Settings' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }))
+
+    expect(await screen.findByText(CONFLICT.response.data.detail)).toBeTruthy()
+    expect(await screen.findByLabelText(/Test Name/i)).toBeTruthy()
+  }, 15000)
+
+  it('returns to the first step when Next hits a 409', async () => {
+    createTestMock.mockResolvedValueOnce({ data: { id: 'test-1' } })
+    renderWizard()
+
+    fireEvent.change(await screen.findByLabelText(/Test Name/i), { target: { value: 'Core Cycle Test' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }))
+    await waitFor(() => expect(screen.getByText('Test Creation Method')).toBeTruthy())
+
+    updateTestMock.mockRejectedValue(CONFLICT)
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }))
+
+    expect(await screen.findByText(CONFLICT.response.data.detail)).toBeTruthy()
+    expect(await screen.findByLabelText(/Test Name/i)).toBeTruthy()
+  }, 15000)
 })

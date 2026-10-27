@@ -21,6 +21,10 @@ export default function DashboardOperations({
   const passed = Math.round(completedAttempts * (passRate / 100))
   const maxVal = Math.max(totalLearners, totalAttempts, completedAttempts, passed, 1)
 
+  const attemptsPerLearnerText = totalLearners > 0
+    ? `${(totalAttempts / totalLearners).toFixed(1)} ${t('admin_dash_ops_attempts_per_learner')}`
+    : '—'
+
   const stages = [
     {
       key: 'learners',
@@ -72,9 +76,14 @@ export default function DashboardOperations({
         <div className={styles.funnelBody}>
           {stages.map((stage, i) => {
             const prev = stages[i - 1]
-            const conversionRate = prev && prev.value > 0
-              ? Math.round((stage.value / prev.value) * 100)
+            // Attempts and learners are different units, so that step is a ratio, not a percentage.
+            const perLearner = stage.key === 'attempts'
+            const conversionRate = prev && prev.value > 0 && !perLearner
+              ? Math.min(100, Math.round((stage.value / prev.value) * 100))
               : null
+            const connectorText = perLearner
+              ? attemptsPerLearnerText
+              : conversionRate != null ? `${conversionRate}% ${t('admin_dash_ops_conversion')}` : '—'
             const barWidth = Math.round((stage.value / maxVal) * 100)
 
             return (
@@ -85,7 +94,7 @@ export default function DashboardOperations({
                       <path d="M5 0v10M1 7l4 5 4-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                     <span className={conversionRate != null && conversionRate < 30 ? styles.funnelRateLow : styles.funnelRateOk}>
-                      {conversionRate != null ? `${conversionRate}% ${t('admin_dash_ops_conversion')}` : '—'}
+                      {connectorText}
                     </span>
                   </div>
                 )}
@@ -114,11 +123,11 @@ export default function DashboardOperations({
 
         <div className={styles.funnelSummary}>
           <div className={styles.funnelSummaryItem}>
-            <span className={styles.funnelSummaryVal}>{totalLearners > 0 ? `${Math.round((totalAttempts / totalLearners) * 100)}%` : '—'}</span>
+            <span className={styles.funnelSummaryVal}>{totalLearners > 0 ? (totalAttempts / totalLearners).toFixed(1) : '—'}</span>
             <span className={styles.funnelSummaryLbl}>{t('admin_dash_ops_learner_to_attempt')}</span>
           </div>
           <div className={styles.funnelSummaryItem}>
-            <span className={styles.funnelSummaryVal}>{totalAttempts > 0 ? `${Math.round((completedAttempts / totalAttempts) * 100)}%` : '—'}</span>
+            <span className={styles.funnelSummaryVal}>{totalAttempts > 0 ? `${Math.min(100, Math.round((completedAttempts / totalAttempts) * 100))}%` : '—'}</span>
             <span className={styles.funnelSummaryLbl}>{t('admin_dash_ops_attempt_to_completion')}</span>
           </div>
           <div className={styles.funnelSummaryItem}>

@@ -15,6 +15,13 @@ export default defineConfig({
       },
     },
   },
+  // Locale dictionaries parse faster as JSON.parse('...') than as object
+  // literals. Vite only stringifies when named exports are off; nothing imports
+  // named keys from a JSON file.
+  json: {
+    namedExports: false,
+    stringify: true,
+  },
   server: {
     port: 5173
   },
@@ -41,10 +48,6 @@ export default defineConfig({
 
           if (id.includes('node_modules/recharts/')) {
             return 'charts-vendor'
-          }
-
-          if (id.includes('node_modules/@mui/')) {
-            return 'ui-vendor'
           }
 
           if (

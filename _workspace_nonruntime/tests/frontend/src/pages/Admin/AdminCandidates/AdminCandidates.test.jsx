@@ -189,4 +189,71 @@ describe('AdminCandidates', () => {
 
     expect(screen.getByRole('button', { name: 'Import 1 result rows' }).disabled).toBe(true)
   })
+  async function uploadCsv(csv) {
+    class MockFileReader {
+      readAsText() {
+        this.onload?.({ target: { result: csv } })
+      }
+    }
+    vi.stubGlobal('FileReader', MockFileReader)
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AdminCandidates />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Imported' })).at(-1))
+    fireEvent.change(document.querySelector('input[type="file"]'), {
+      target: { files: [new File([csv], 'results.csv', { type: 'text/csv' })] },
+    })
+    const importButton = await screen.findByRole('button', { name: 'Import 3 result rows' })
+    fireEvent.click(importButton)
+  }
+
+  const STUDENT_CSV = 'user_id,score,test_title\nS1,80,T1\nS2,70,T1\nS3,60,T2'
+
+  it('warns about skipped rows and keeps only the skipped student-id rows in the preview', async () => {
+    importAttemptsMock.mockResolvedValue({ data: [{ user_student_id: 'S1', test_title: 'T1' }] })
+    await uploadCsv(STUDENT_CSV)
+
+    const warning = await screen.findByText(/Imported 1 of 3; 2 skipped/)
+    expect(warning.className).toMatch(/importError/)
+    expect(screen.queryByText(/successfully/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Import 2 result rows' })).toBeTruthy()
+    expect(screen.getByText('S2')).toBeTruthy()
+    expect(screen.getByText('S3')).toBeTruthy()
+    expect(screen.queryByText('S1')).toBeNull()
+  })
+
+  it('treats an import with zero created attempts as a warning, not success', async () => {
+    importAttemptsMock.mockResolvedValue({ data: [] })
+    await uploadCsv(STUDENT_CSV)
+
+    const warning = await screen.findByText(/Imported 0 of 3; 3 skipped/)
+    expect(warning.className).toMatch(/importError/)
+    expect(screen.queryByText(/successfully/)).toBeNull()
+  })
+
+  it('shows counts only and clears the preview when skipped rows cannot be matched', async () => {
+    importAttemptsMock.mockResolvedValue({ data: [{ user_student_id: 'S1', test_title: 'T1' }] })
+    await uploadCsv('user_id,score,test_title\na@x.com,80,T1\nb@x.com,70,T1\nc@x.com,60,T2')
+
+    await screen.findByText(/Imported 1 of 3; 2 skipped/)
+    expect(screen.queryByRole('button', { name: /^Import \d+ result rows$/ })).toBeNull()
+  })
+
+  it('reports a full import as success', async () => {
+    importAttemptsMock.mockResolvedValue({
+      data: [
+        { user_student_id: 'S1', test_title: 'T1' },
+        { user_student_id: 'S2', test_title: 'T1' },
+        { user_student_id: 'S3', test_title: 'T2' },
+      ],
+    })
+    await uploadCsv(STUDENT_CSV)
+
+    const ok = await screen.findByText(/Imported 3 results successfully/)
+    expect(ok.className).not.toMatch(/importError/)
+  })
 })

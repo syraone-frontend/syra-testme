@@ -1,5 +1,6 @@
 import React, { memo } from 'react'
 import useLanguage from '../../../../hooks/useLanguage'
+import { translateRecordingSource, translateUploadStatusLabel } from '../../../../utils/proctoringLabels'
 import styles from '../AdminManageTestPage.module.scss'
 
 function ProctoringTab({
@@ -45,7 +46,7 @@ function ProctoringTab({
     const uploadPercent = Math.max(0, Math.min(100, Number(row.uploadPercent || 0)))
     const remainingPercent = Math.max(0, 100 - uploadPercent)
     const sourceBreakdown = Array.isArray(row.uploadSources) && row.uploadSources.length > 0
-      ? row.uploadSources.map((source) => `${source.label || source.source}: ${Math.max(0, Math.min(100, Number(source.progressPercent || 0)))}%`).join(' | ')
+      ? row.uploadSources.map((source) => `${translateRecordingSource(source.source, t)}: ${Math.max(0, Math.min(100, Number(source.progressPercent || 0)))}%`).join(' | ')
       : ''
     const fillClass = row.uploadStatus === 'error'
       ? styles.videoUploadBarError
@@ -65,7 +66,7 @@ function ProctoringTab({
           <span className={`${styles.videoUploadBarFill} ${fillClass}`} style={{ width: `${uploadPercent}%` }} />
         </div>
         <div className={styles.videoUploadMeta}>
-          {row.uploadStatusLabel || (uploadPercent > 0 ? t('admin_proctoring_tab_uploading_background') : t('admin_proctoring_tab_not_started'))}
+          {translateUploadStatusLabel(row.uploadStatusLabel, t) || (uploadPercent > 0 ? t('admin_proctoring_tab_uploading_background') : t('admin_proctoring_tab_not_started'))}
           {sourceBreakdown ? ` | ${sourceBreakdown}` : ''}
         </div>
       </div>
