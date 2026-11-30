@@ -14,4 +14,3 @@ export function Mesh() {
 }
 
 export default Mesh;
-</content>
