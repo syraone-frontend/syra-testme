@@ -9,6 +9,12 @@ import AppRoutes, { preloadRouteChunk } from './routes/AppRoutes';
 import { clearChunkRecoveryQueryParam, isDynamicImportFailure, recoverFromChunkFailure } from './utils/chunkRecovery';
 import { installDevErrorOverlay } from './utils/devErrorOverlay';
 
+// Design system foundations (DESIGN.md §3 tokens + §5 base + §6 mesh).
+// Loaded BEFORE styles.scss so legacy SCSS still wins for now, but any new
+// component can read these tokens.
+import './styles/tokens.css';
+import './styles/base.css';
+
 import './styles.scss';
 
 if (import.meta.env.DEV) {
