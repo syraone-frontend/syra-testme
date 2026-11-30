@@ -88,10 +88,27 @@ rewritten page.
   - `AdminNewTestWizard` → cards + `PillInput` + `Segmented` control.
   - `AdminManageTestPage`, `QuestionPoolDetail` → tables per §9.7.
 
-### 🟥 Stage 5 — Attempt / proctoring / results (pending)
+### 🟡 Stage 5 — Attempt / proctoring / results (this PR covers list surfaces)
 
-- `ExamInstructions`, `SystemCheckPage`, `VerifyIdentityPage`, `RulesPage`,
-  `Proctoring`, `Attempts`, `AttemptResult`.
+Stage 5a — learner list surfaces (this PR):
+- `design/components/Table.jsx+css` — §9.7 glass pane + hairline rows,
+  sticky header, badge helper classes, mobile stacked layout.
+- `design/components/Segmented.jsx+css` — §9.1 pill status filter with
+  optional count badges per option.
+- `design/shell/learnerNav.jsx` — shared dock-items + top-bar tabs so
+  every learner page uses the same destinations.
+- `pages/Attempts/AttemptsSb.jsx` — Segmented status filter
+  (All / Completed / In progress), PillInput search, Table of attempts
+  with inline score bar + Resume/Open action, pager.
+- `pages/Schedule/ScheduleSb.jsx` — upcoming + past sections, glass
+  cards with countdown chip + Take-test CTA. 1-minute tick refreshes
+  the countdown.
+- `/attempts` → AttemptsSb, `/schedule` → ScheduleSb; legacy versions
+  stay reachable at `/attempts/legacy` + `/schedule/legacy`.
+
+Still pending in later Stage-5 PRs:
+- `ExamInstructions`, `SystemCheckPage`, `VerifyIdentityPage`,
+  `RulesPage`, `Proctoring`, `AttemptResult`.
 - Proctoring overlay stays functional during the migration; its UI
   swaps in last.
 
