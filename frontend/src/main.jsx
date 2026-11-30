@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { MotionConfig } from 'framer-motion';
 import ErrorBoundary from './components/ErrorBoundary/ErrorBoundary';
+import Mesh from './components/Mesh';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { LanguageProvider } from './hooks/useLanguage';
@@ -16,6 +17,10 @@ import './styles/tokens.css';
 import './styles/base.css';
 
 import './styles.scss';
+
+// Overlay — remaps the legacy SCSS variables (--color-bg, --color-primary …)
+// onto the DESIGN.md token palette. Loaded AFTER styles.scss so it wins.
+import './styles/design-overlay.css';
 
 if (import.meta.env.DEV) {
   installDevErrorOverlay();
@@ -54,6 +59,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <AuthProvider>
           <ThemeProvider>
             <MotionConfig reducedMotion="user">
+              {/* Drifting mesh behind every page (DESIGN.md §6) */}
+              <Mesh />
               <AppRoutes />
             </MotionConfig>
           </ThemeProvider>
