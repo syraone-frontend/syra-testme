@@ -53,10 +53,17 @@ const LegacyExams = lazyPage(() => import('../pages/Exams/Exams'), { labelKey: '
 // new shell. Legacy Profile stays at /profile/legacy; ExamInstructions is
 // the gateway to the proctoring journey so only the new version is routed.
 const ExamInstructions = lazyPage(() => import('../pages/ExamInstructions/ExamInstructionsSb'), { labelKey: 'loading_instructions' })
-const ForgotPassword = lazyPage(() => import('../pages/Auth/ForgotPassword'), { fullPage: true, labelKey: 'loading_recovery' })
-const ResetPassword = lazyPage(() => import('../pages/Auth/ResetPassword'), { fullPage: true, labelKey: 'loading_reset_form' })
-const ChangePassword = lazyPage(() => import('../pages/Auth/ChangePassword'), { labelKey: 'loading_password_settings' })
-const SignUp = lazyPage(() => import('../pages/Auth/SignUp'), { fullPage: true, labelKey: 'loading_signup' })
+// Stage 2 of the DESIGN.md rewrite: the auth suite is on the new shell.
+// Legacy pages stay reachable at /*/legacy while the admin-setup
+// bootstrap flow remains on /login/legacy.
+const ForgotPassword = lazyPage(() => import('../pages/Auth/ForgotPasswordSb'), { fullPage: true, labelKey: 'loading_recovery' })
+const LegacyForgotPassword = lazyPage(() => import('../pages/Auth/ForgotPassword'), { fullPage: true, labelKey: 'loading_recovery' })
+const ResetPassword = lazyPage(() => import('../pages/Auth/ResetPasswordSb'), { fullPage: true, labelKey: 'loading_reset_form' })
+const LegacyResetPassword = lazyPage(() => import('../pages/Auth/ResetPassword'), { fullPage: true, labelKey: 'loading_reset_form' })
+const ChangePassword = lazyPage(() => import('../pages/Auth/ChangePasswordSb'), { labelKey: 'loading_password_settings' })
+const LegacyChangePassword = lazyPage(() => import('../pages/Auth/ChangePassword'), { labelKey: 'loading_password_settings' })
+const SignUp = lazyPage(() => import('../pages/Auth/SignUpSb'), { fullPage: true, labelKey: 'loading_signup' })
+const LegacySignUp = lazyPage(() => import('../pages/Auth/SignUp'), { fullPage: true, labelKey: 'loading_signup' })
 const SystemCheckPage = lazyPage(() => import('../pages/SystemCheckPage/SystemCheckPage'), { labelKey: 'loading_system_check' })
 const VerifyIdentityPage = lazyPage(() => import('../pages/VerifyIdentityPage/VerifyIdentityPage'), { labelKey: 'loading_identity_check' })
 const RulesPage = lazyPage(() => import('../pages/RulesPage/RulesPageSb'), { labelKey: 'loading_rules' })
@@ -214,7 +221,8 @@ function Shell({ children }) {
     location.pathname === '/attempts' ||
     location.pathname === '/schedule' ||
     location.pathname === '/profile' ||
-    location.pathname === '/access-denied'
+    location.pathname === '/access-denied' ||
+    location.pathname === '/change-password'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -419,8 +427,11 @@ const routes = [
   // retired when subsequent DESIGN.md stages migrate those flows.
   { path: '/login/legacy', element: <ErrorBoundary><LegacyLogin /></ErrorBoundary> },
   { path: '/signup', element: <ErrorBoundary><SignUp /></ErrorBoundary> },
+  { path: '/signup/legacy', element: <ErrorBoundary><LegacySignUp /></ErrorBoundary> },
   { path: '/forgot-password', element: <ErrorBoundary><ForgotPassword /></ErrorBoundary> },
+  { path: '/forgot-password/legacy', element: <ErrorBoundary><LegacyForgotPassword /></ErrorBoundary> },
   { path: '/reset-password', element: <ErrorBoundary><ResetPassword /></ErrorBoundary> },
+  { path: '/reset-password/legacy', element: <ErrorBoundary><LegacyResetPassword /></ErrorBoundary> },
   { path: '/maintenance', element: <ErrorBoundary><Maintenance /></ErrorBoundary> },
   { path: '/exams', element: <LegacyLearnerTestsRedirect /> },
   { path: '/exams/:examId', element: <LegacyLearnerTestDetailRedirect /> },
@@ -443,6 +454,7 @@ const routes = [
     element: <AuthenticatedLayout />,
     children: [
       { path: '/change-password', element: <ChangePassword /> },
+      { path: '/change-password/legacy', element: <LegacyChangePassword /> },
       { path: '/access-denied', element: <AccessDenied /> },
 
       { path: '/', element: withAccess(<HomeRoute />, undefined, 'View Dashboard') },

@@ -43,13 +43,29 @@ rewritten page.
   reachable at `/login/legacy` so the admin-setup bootstrap flow and
   dev-user shortcuts keep working until Stage 2 migrates them.
 
-### 🟥 Stage 2 — Auth suite (pending)
+### 🟡 Stage 2 — Auth suite (this PR covers SignUp/Forgot/Reset/ChangePassword)
 
-- `SignUp` — centred glass card, pattern from `LoginSb`.
-- `ForgotPassword` + `ResetPassword` — same.
-- Admin-setup bootstrap (currently on legacy `/login`) folded into its
-  own `/setup` screen using the new primitives.
-- Retire `/login/legacy`.
+- `pages/Auth/authShared.css` — shared `sb-auth*` classes for the four
+  centred-glass auth cards (narrow + wide variants).
+- `pages/Auth/SignUpSb.jsx` — wide card, Brand mark + chips + grid
+  (email + user_id) + password/confirm + helper panel. Reuses
+  `signup` + `signupStatus` + `useCooldown`, no API changes.
+- `pages/Auth/ForgotPasswordSb.jsx` — narrow card, email → send link,
+  cooldown-aware. Reuses `forgotPassword` + `readRetryAfterSeconds`.
+- `pages/Auth/ResetPasswordSb.jsx` — token + new/confirm password,
+  cooldown-aware. Reuses `resetPassword`.
+- `pages/Auth/ChangePasswordSb.jsx` — authed, runs inside the design
+  shell (Dock + TopBar + PageHead with back → /profile). Uses the
+  same centred-card layout for the form body.
+
+Routing: each page is reachable at the canonical path; the legacy
+version stays at `/{path}/legacy` so the admin-setup bootstrap flow
+and dev-user shortcuts (still on `/login/legacy`) keep working.
+`/change-password` joins `isDesignMode` so legacy chrome is hidden.
+
+Still pending:
+- Admin-setup bootstrap folded into its own `/setup` screen.
+- Retire `/login/legacy` (blocked on the admin-setup rewrite).
 
 ### 🟡 Stage 3 — App shell screens (this PR)
 
