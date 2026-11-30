@@ -1,0 +1,139 @@
+/* Dock — fixed-left, 60 px wide, 44 px round buttons. DESIGN.md §7, §9.2. */
+
+.sb-dock {
+  position: fixed;
+  top: var(--gutter);
+  left: var(--dock-x);
+  width: var(--dock-w);
+  min-height: calc(100dvh - 2 * var(--gutter));
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  border-radius: 26px;
+  background: var(--dock);
+  color: var(--on-dock);
+  box-shadow: var(--shadow-pop);
+  z-index: 30;
+}
+
+.sb-dock__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  width: 100%;
+  align-items: center;
+}
+
+.sb-dock__foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+
+.sb-dock__sep {
+  width: 24px;
+  height: 1px;
+  background: rgba(255, 255, 255, .14);
+  margin: 6px auto;
+}
+
+.sb-dock__btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--on-dock);
+  text-decoration: none;
+  cursor: pointer;
+  font: 600 16px/1 var(--font);
+  transition: background .18s var(--ease), transform .18s var(--ease);
+}
+
+.sb-dock__btn:hover,
+.sb-dock__btn:focus-visible {
+  background: rgba(255, 255, 255, .08);
+}
+
+.sb-dock__btn.is-active {
+  background: var(--butter);
+  color: var(--on-butter);
+}
+
+.sb-dock__btn:active {
+  transform: scale(.94);
+}
+
+/* Tooltip label — appears to the right on hover / focus. */
+.sb-dock__btn[data-label]::after {
+  content: attr(data-label);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: 600 11.5px/1 var(--font);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s var(--ease), transform .18s var(--ease);
+  box-shadow: var(--shadow);
+}
+
+.sb-dock__btn:hover::after,
+.sb-dock__btn:focus-visible::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* Phones: dock drops to bottom edge, horizontal. */
+@media (max-width: 760px) {
+  .sb-dock {
+    top: auto;
+    left: 50%;
+    right: auto;
+    bottom: 14px;
+    transform: translateX(-50%);
+    min-height: auto;
+    width: auto;
+    flex-direction: row;
+    padding: 8px 10px;
+    border-radius: 999px;
+  }
+  .sb-dock__list {
+    flex-direction: row;
+  }
+  .sb-dock__foot {
+    margin: 0 0 0 auto;
+    flex-direction: row;
+  }
+  .sb-dock__sep {
+    width: 1px;
+    height: 20px;
+    margin: 0 4px;
+  }
+  .sb-dock__btn[data-label]::after {
+    left: 50%;
+    bottom: calc(100% + 10px);
+    top: auto;
+    transform: translateX(-50%) translateY(4px);
+  }
+  .sb-dock__btn:hover::after,
+  .sb-dock__btn:focus-visible::after {
+    transform: translateX(-50%) translateY(0);
+  }
+}

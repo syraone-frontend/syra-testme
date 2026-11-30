@@ -51,12 +51,30 @@ rewritten page.
   own `/setup` screen using the new primitives.
 - Retire `/login/legacy`.
 
-### 🟥 Stage 3 — App shell screens (pending)
+### 🟡 Stage 3 — App shell screens (this PR)
 
-- `Dock` (left floating, 44 px round buttons + tooltips + theme toggle).
-- `TopBar` (brand + centred travelling tab pill + icon-button tools).
-- `PageHead` (back button + title + up to 3 stats + actions).
-- Convert `Home` and `Landing` to the bento grid in §7.
+- `frontend/src/design/shell/`
+  - `Dock` — left-floating 60 px column, 44 px round buttons with tooltip
+    labels, hair separator + theme toggle at the bottom (phones drop it
+    to a floating bottom pill).
+  - `TopBar` — brand on the left, centred travelling tab pill in the
+    middle (indicator slides via `useLayoutEffect` measurement), icon
+    tools on the right.
+  - `PageHead` — optional back button + eyebrow + big title + up to
+    three inline stat chips + actions slot.
+- `Button` now accepts `as={Link}` (polymorphic `as` prop) so the same
+  pill ink/ghost styling can wrap a router Link.
+- `frontend/src/pages/Home/HomeSb.jsx` — new SyraOne-branded learner
+  home. Reuses `GET /dashboard/` + `listAttempts()`, renders a
+  12-column bento grid (7+5 / 7+5) with a hero metrics tile, an
+  "Up next" schedule tile, a recent-attempts tile, and a quick-links
+  tile. The legacy `Home` stays reachable at `/home/legacy`.
+- `Landing` stays as the marketing iframe (`/public/landing/`); it is
+  a standalone Three.js experience and is intentionally not folded
+  into the app shell.
+- `routes/AppRoutes.jsx` detects design-mode paths (currently just `/`)
+  and hides the legacy `Navbar` + `Sidebar` so HomeSb owns its chrome.
+  Each later stage will add its paths to the same check.
 
 ### 🟥 Stage 4 — Exam-management screens (pending)
 

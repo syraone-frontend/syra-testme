@@ -1,0 +1,111 @@
+/* PageHead — big title row sitting above the bento grid (DESIGN.md §7). */
+
+.sb-head {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: end;
+  gap: 24px;
+  padding: 10px 4px 20px 4px;
+}
+
+.sb-head__title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sb-head__text {
+  min-width: 0;
+}
+
+.sb-head__back {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--glass-2);
+  color: var(--text);
+  cursor: pointer;
+  font: 600 16px/1 var(--font);
+  transition: background .18s var(--ease), transform .18s var(--ease);
+  flex: 0 0 auto;
+}
+
+.sb-head__back:hover {
+  background: var(--glass-3);
+}
+
+.sb-head__back:active {
+  transform: scale(.94);
+}
+
+.sb-head__eyebrow {
+  margin: 0 0 4px 0;
+  font: 600 11.5px/1 var(--font);
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.sb-head__h1 {
+  margin: 0;
+  font: 700 clamp(28px, 3.4vw, 46px) / 1.02 var(--font);
+  letter-spacing: -0.035em;
+  color: var(--text);
+}
+
+.sb-head__stats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.sb-head__stat {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: var(--glass-2);
+  border: 1px solid var(--line);
+  min-width: 96px;
+}
+
+.sb-head__stat-value {
+  font: 700 clamp(18px, 1.8vw, 22px) / 1 var(--font);
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.sb-head__stat-label {
+  margin-top: 4px;
+  font: 500 11.5px/1 var(--font);
+  color: var(--muted);
+}
+
+.sb-head__actions {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 760px) {
+  .sb-head {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding-bottom: 14px;
+  }
+  .sb-head__stats {
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .sb-head__stat {
+    min-width: 108px;
+  }
+}

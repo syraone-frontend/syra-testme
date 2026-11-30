@@ -13,7 +13,7 @@ import { forwardRef } from 'react';
 import './Button.css';
 
 export const Button = forwardRef(function Button(
-  { variant = 'ink', size = 'md', className = '', children, ...rest },
+  { as: Tag = 'button', variant = 'ink', size = 'md', className = '', children, ...rest },
   ref,
 ) {
   const classes = [
@@ -24,10 +24,11 @@ export const Button = forwardRef(function Button(
   ]
     .filter(Boolean)
     .join(' ');
+  const typeProp = Tag === 'button' ? { type: rest.type || 'button' } : {};
   return (
-    <button ref={ref} type="button" className={classes} {...rest}>
+    <Tag ref={ref} {...typeProp} className={classes} {...rest}>
       {children}
-    </button>
+    </Tag>
   );
 });
 
