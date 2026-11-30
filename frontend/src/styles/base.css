@@ -1,0 +1,74 @@
+/*
+ * Base reset + body shell styling. Applies the design system defaults
+ * (warm paper background, Urbanist 500/14px body, focus ring) across the
+ * whole app without touching individual components.
+ *
+ * Loaded AFTER tokens.css and BEFORE any component CSS/CSS-in-JS so that
+ * MUI / framer-motion styling can still override where needed during
+ * the gradual migration.
+ */
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 500 14px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100dvh;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Tabular numbers for any element marked .num or .tnum */
+.num,
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus ring — tokens already set. Outline inherits currentColor on tone blocks. */
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  border-radius: inherit;
+}
+
+/* Skip link */
+.skip {
+  position: fixed;
+  top: -40px;
+  left: 16px;
+  z-index: 100;
+  padding: 10px 14px;
+  background: var(--ink);
+  color: var(--on-ink);
+  border-radius: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top .2s var(--ease);
+}
+.skip:focus-visible {
+  top: 16px;
+}
+
+/* Reduced motion — kill all animations/transitions. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+</content>

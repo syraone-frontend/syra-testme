@@ -1,0 +1,48 @@
+/*
+ * The drifting colour mesh (DESIGN.md §6). Lives behind every page.
+ * Three soft blobs on z-index -1. GSAP can tween their transform for
+ * the slow-drift effect; under prefers-reduced-motion it stays static
+ * via the base.css global rule.
+ */
+
+.mesh {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mesh i {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: .95;
+  will-change: transform;
+  display: block;
+}
+
+.mesh__a {
+  width: 62vmax;
+  height: 62vmax;
+  left: -18vmax;
+  top: -24vmax;
+  background: radial-gradient(closest-side, var(--mesh-a), transparent);
+}
+
+.mesh__b {
+  width: 70vmax;
+  height: 70vmax;
+  right: -24vmax;
+  bottom: -30vmax;
+  background: radial-gradient(closest-side, var(--mesh-b), transparent);
+}
+
+.mesh__c {
+  width: 46vmax;
+  height: 46vmax;
+  right: 8vmax;
+  top: -16vmax;
+  background: radial-gradient(closest-side, var(--mesh-c), transparent);
+}
+</content>
