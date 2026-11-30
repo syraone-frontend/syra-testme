@@ -31,7 +31,13 @@ function lazyPage(importer, options = {}) {
   return LazyPage
 }
 
-const Login = lazyPage(() => import('../pages/Login/Login'), { fullPage: true, labelKey: 'loading_sign_in' })
+// Stage 1 of the DESIGN.md rewrite: /login renders the SyraOne-branded
+// LoginSb component (bare mesh + glass card). The legacy Login screen is
+// still imported below as `LegacyLogin` for /login/legacy so that the
+// admin-setup bootstrap flow (first-run) and dev-user shortcuts stay
+// accessible while subsequent stages migrate them to the design system.
+const Login = lazyPage(() => import('../pages/Login/LoginSb'), { fullPage: true, labelKey: 'loading_sign_in' })
+const LegacyLogin = lazyPage(() => import('../pages/Login/Login'), { fullPage: true, labelKey: 'loading_sign_in' })
 const Landing = lazyPage(() => import('../pages/Landing/Landing'), { fullPage: true, labelKey: 'loading' })
 const Home = lazyPage(() => import('../pages/Home/Home'), { labelKey: 'loading_dashboard' })
 const Exams = lazyPage(() => import('../pages/Exams/Exams'), { labelKey: 'loading_tests' })
@@ -382,6 +388,9 @@ function HomeRoute() {
 const routes = [
   { path: '/welcome', element: <ErrorBoundary><Landing /></ErrorBoundary> },
   { path: '/login', element: <ErrorBoundary><Login /></ErrorBoundary> },
+  // Legacy login (admin-setup bootstrap + dev-user shortcuts). Will be
+  // retired when subsequent DESIGN.md stages migrate those flows.
+  { path: '/login/legacy', element: <ErrorBoundary><LegacyLogin /></ErrorBoundary> },
   { path: '/signup', element: <ErrorBoundary><SignUp /></ErrorBoundary> },
   { path: '/forgot-password', element: <ErrorBoundary><ForgotPassword /></ErrorBoundary> },
   { path: '/reset-password', element: <ErrorBoundary><ResetPassword /></ErrorBoundary> },

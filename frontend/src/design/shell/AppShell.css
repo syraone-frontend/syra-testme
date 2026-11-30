@@ -1,0 +1,27 @@
+/* AppShell — max width clamp, dock-aware padding (DESIGN.md §7). */
+
+.sb-app {
+  position: relative;
+  margin: 0 auto;
+  max-width: var(--app-max);
+  min-height: 100dvh;
+  padding: 0 var(--gutter) var(--gutter)
+    calc(var(--dock-x) + var(--dock-w) + var(--gutter));
+  box-sizing: border-box;
+}
+
+/* Bare mode = no dock, so no left dock padding; good for auth screens. */
+.sb-app--bare {
+  padding: 0 var(--gutter) var(--gutter) var(--gutter);
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+}
+
+/* Dock drops to the bottom on phones (§12). */
+@media (max-width: 760px) {
+  .sb-app {
+    padding-left: var(--gutter);
+    padding-bottom: calc(var(--gutter) + 88px);
+  }
+}

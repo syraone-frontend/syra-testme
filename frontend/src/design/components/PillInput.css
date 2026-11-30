@@ -1,0 +1,56 @@
+/* Pill-shaped text input (DESIGN.md §9.2). */
+
+.sb-pin {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sb-pin__label {
+  font: 600 12.5px/1 var(--font);
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+
+.sb-pin__input {
+  height: 42px;
+  padding: 0 16px;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--line-2);
+  background: var(--glass-2);
+  color: var(--text);
+  font: 500 14px/1 var(--font);
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+  min-width: 0;
+}
+
+.sb-pin__input::placeholder {
+  color: var(--faint);
+}
+
+.sb-pin__input:focus-visible {
+  outline: none;
+  border-color: var(--text);
+  background: var(--glass-3);
+}
+
+/* Prevent iOS zoom */
+@media (pointer: coarse) {
+  .sb-pin__input {
+    font-size: 16px;
+  }
+}
+
+.sb-pin__hint {
+  margin: 0;
+  font: 500 12px/1.3 var(--font);
+  color: var(--faint);
+}
+
+.sb-pin__hint--error {
+  color: var(--bad);
+}
+
+.sb-pin.is-error .sb-pin__input {
+  border-color: var(--bad);
+}

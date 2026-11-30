@@ -1,0 +1,55 @@
+/* IconButton — round, line-2 border, transparent fill (DESIGN.md §9.1). */
+
+.sb-ibtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.sb-ibtn--sm {
+  width: 32px;
+  height: 32px;
+}
+
+.sb-ibtn--lg {
+  width: 48px;
+  height: 48px;
+}
+
+.sb-ibtn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.sb-ibtn--glass {
+  background: var(--glass);
+  border-color: var(--rim);
+  backdrop-filter: blur(6px);
+}
+.sb-ibtn--glass:hover {
+  background: var(--glass-2);
+}
+
+.sb-ibtn--ghost:hover {
+  background: var(--well);
+}
+
+.sb-ibtn.is-pressed,
+.sb-ibtn[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: transparent;
+}
+
+.sb-ibtn svg {
+  width: 18px;
+  height: 18px;
+}
