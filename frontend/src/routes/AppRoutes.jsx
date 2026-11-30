@@ -44,7 +44,11 @@ const Landing = lazyPage(() => import('../pages/Landing/Landing'), { fullPage: t
 // while subsequent stages migrate the remaining dashboard surfaces.
 const Home = lazyPage(() => import('../pages/Home/HomeSb'), { labelKey: 'loading_dashboard' })
 const LegacyHome = lazyPage(() => import('../pages/Home/Home'), { labelKey: 'loading_dashboard' })
-const Exams = lazyPage(() => import('../pages/Exams/Exams'), { labelKey: 'loading_tests' })
+// Stage 4 of the DESIGN.md rewrite: /tests now renders the ExamsSb
+// solid-tile grid. Legacy Exams stays reachable at /tests/legacy while
+// later stages migrate the attempt / proctoring surfaces.
+const Exams = lazyPage(() => import('../pages/Exams/ExamsSb'), { labelKey: 'loading_tests' })
+const LegacyExams = lazyPage(() => import('../pages/Exams/Exams'), { labelKey: 'loading_tests' })
 const ExamInstructions = lazyPage(() => import('../pages/ExamInstructions/ExamInstructions'), { labelKey: 'loading_instructions' })
 const ForgotPassword = lazyPage(() => import('../pages/Auth/ForgotPassword'), { fullPage: true, labelKey: 'loading_recovery' })
 const ResetPassword = lazyPage(() => import('../pages/Auth/ResetPassword'), { fullPage: true, labelKey: 'loading_reset_form' })
@@ -195,7 +199,9 @@ function Shell({ children }) {
   // Routes that render the DESIGN.md shell (AppShell + Dock + TopBar) handle
   // their own chrome, so the legacy Navbar + Sidebar must be hidden. Each
   // Stage of the design migration adds entries here as it converts pages.
-  const isDesignMode = location.pathname === '/'
+  const isDesignMode =
+    location.pathname === '/' ||
+    location.pathname === '/tests'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -429,6 +435,7 @@ const routes = [
       { path: '/', element: withAccess(<HomeRoute />, undefined, 'View Dashboard') },
       { path: '/home/legacy', element: withAccess(<LegacyHome />, undefined, 'View Dashboard') },
       { path: '/tests', element: withAccess(<Exams />, undefined, 'Take Tests') },
+      { path: '/tests/legacy', element: withAccess(<LegacyExams />, undefined, 'Take Tests') },
       { path: '/tests/:testId', element: <ExamInstructions /> },
       { path: '/training', element: withAccess(<TrainingCourses />, LEARNER_ROLES) },
       { path: '/surveys', element: withAccess(<MySurveys />, LEARNER_ROLES) },

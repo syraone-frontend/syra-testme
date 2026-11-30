@@ -76,13 +76,17 @@ rewritten page.
   and hides the legacy `Navbar` + `Sidebar` so HomeSb owns its chrome.
   Each later stage will add its paths to the same check.
 
-### 🟥 Stage 4 — Exam-management screens (pending)
+### 🟡 Stage 4 — Exam-management screens (this PR covers learner /tests)
 
-- `Exams` list → solid tiles grid (DESIGN.md §9.4, each tile is a test
-  with its status colour).
-- `AdminNewTestWizard` → cards + `PillInput` + `Segmented` control
-  (new primitive needed).
-- `AdminManageTestPage`, `QuestionPoolDetail` → tables per §9.7.
+- `pages/Exams/ExamsSb.jsx` — solid-tone tile grid (DESIGN.md §9.4).
+  Each tile rotates through the four palette tones (butter / pine /
+  tomato / ink), keeps a search pill + meta stats, and reuses the
+  existing `listTests` endpoint + `normalizeTest` adapter.
+- `/tests` (LEARNER) now renders `ExamsSb`. Legacy Exams stays
+  reachable at `/tests/legacy`.
+- Still pending in later Stage-4 PRs:
+  - `AdminNewTestWizard` → cards + `PillInput` + `Segmented` control.
+  - `AdminManageTestPage`, `QuestionPoolDetail` → tables per §9.7.
 
 ### 🟥 Stage 5 — Attempt / proctoring / results (pending)
 
