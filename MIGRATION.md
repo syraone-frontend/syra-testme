@@ -106,9 +106,19 @@ Stage 5a — learner list surfaces (this PR):
 - `/attempts` → AttemptsSb, `/schedule` → ScheduleSb; legacy versions
   stay reachable at `/attempts/legacy` + `/schedule/legacy`.
 
+Stage 5b — exam-entry + profile (this PR):
+- `pages/ExamInstructions/ExamInstructionsSb.jsx` — /tests/:testId
+  gateway. Reuses `getTest` + `normalizeTest` + `getJourneyRequirements`
+  so pre-flight logic is unchanged. Summary strip (next step /
+  monitoring / attempt policy), details grid, proctoring notice when
+  applicable, two-column guidance + checklist, primary action routes
+  to system check / identity / rules per requirements.
+- `pages/Profile/ProfileSb.jsx` — identity Card (avatar + edit form)
+  + sibling Password Card. Reuses `updateProfile` + `changePassword`
+  + `useUnsavedChanges`. Legacy at `/profile/legacy`.
+
 Still pending in later Stage-5 PRs:
-- `ExamInstructions`, `SystemCheckPage`, `VerifyIdentityPage`,
-  `RulesPage`, `Proctoring`, `AttemptResult`.
+- `SystemCheckPage`, `VerifyIdentityPage`, `RulesPage`, `AttemptResult`.
 - Proctoring overlay stays functional during the migration; its UI
   swaps in last.
 

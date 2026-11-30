@@ -49,7 +49,10 @@ const LegacyHome = lazyPage(() => import('../pages/Home/Home'), { labelKey: 'loa
 // later stages migrate the attempt / proctoring surfaces.
 const Exams = lazyPage(() => import('../pages/Exams/ExamsSb'), { labelKey: 'loading_tests' })
 const LegacyExams = lazyPage(() => import('../pages/Exams/Exams'), { labelKey: 'loading_tests' })
-const ExamInstructions = lazyPage(() => import('../pages/ExamInstructions/ExamInstructions'), { labelKey: 'loading_instructions' })
+// Stage 5b of the DESIGN.md rewrite: ExamInstructions + Profile use the
+// new shell. Legacy Profile stays at /profile/legacy; ExamInstructions is
+// the gateway to the proctoring journey so only the new version is routed.
+const ExamInstructions = lazyPage(() => import('../pages/ExamInstructions/ExamInstructionsSb'), { labelKey: 'loading_instructions' })
 const ForgotPassword = lazyPage(() => import('../pages/Auth/ForgotPassword'), { fullPage: true, labelKey: 'loading_recovery' })
 const ResetPassword = lazyPage(() => import('../pages/Auth/ResetPassword'), { fullPage: true, labelKey: 'loading_reset_form' })
 const ChangePassword = lazyPage(() => import('../pages/Auth/ChangePassword'), { labelKey: 'loading_password_settings' })
@@ -66,7 +69,8 @@ const LegacyAttempts = lazyPage(() => import('../pages/Attempts/Attempts'), { la
 const AttemptResult = lazyPage(() => import('../pages/AttemptResult/AttemptResult'), { labelKey: 'loading_results' })
 const Schedule = lazyPage(() => import('../pages/Schedule/ScheduleSb'), { labelKey: 'loading_schedule' })
 const LegacySchedule = lazyPage(() => import('../pages/Schedule/Schedule'), { labelKey: 'loading_schedule' })
-const Profile = lazyPage(() => import('../pages/Profile/Profile'), { labelKey: 'loading_profile' })
+const Profile = lazyPage(() => import('../pages/Profile/ProfileSb'), { labelKey: 'loading_profile' })
+const LegacyProfile = lazyPage(() => import('../pages/Profile/Profile'), { labelKey: 'loading_profile' })
 const NotFound = lazyPage(() => import('../pages/NotFound/NotFound'), { fullPage: true, labelKey: 'loading_page' })
 const AccessDenied = lazyPage(() => import('../pages/AccessDenied/AccessDenied'), { labelKey: 'loading_checking_access' })
 const AdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboard/AdminDashboard'), { labelKey: 'loading_admin_dashboard' })
@@ -208,7 +212,8 @@ function Shell({ children }) {
     location.pathname === '/' ||
     location.pathname === '/tests' ||
     location.pathname === '/attempts' ||
-    location.pathname === '/schedule'
+    location.pathname === '/schedule' ||
+    location.pathname === '/profile'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -457,6 +462,7 @@ const routes = [
       { path: '/schedule', element: withAccess(<Schedule />, undefined, 'View Own Schedule') },
       { path: '/schedule/legacy', element: withAccess(<LegacySchedule />, undefined, 'View Own Schedule') },
       { path: '/profile', element: <Profile /> },
+      { path: '/profile/legacy', element: <LegacyProfile /> },
 
       { path: '/admin', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
       { path: '/admin/dashboard', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
