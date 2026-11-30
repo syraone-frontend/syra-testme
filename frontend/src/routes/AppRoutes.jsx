@@ -59,7 +59,7 @@ const ChangePassword = lazyPage(() => import('../pages/Auth/ChangePassword'), { 
 const SignUp = lazyPage(() => import('../pages/Auth/SignUp'), { fullPage: true, labelKey: 'loading_signup' })
 const SystemCheckPage = lazyPage(() => import('../pages/SystemCheckPage/SystemCheckPage'), { labelKey: 'loading_system_check' })
 const VerifyIdentityPage = lazyPage(() => import('../pages/VerifyIdentityPage/VerifyIdentityPage'), { labelKey: 'loading_identity_check' })
-const RulesPage = lazyPage(() => import('../pages/RulesPage/RulesPage'), { labelKey: 'loading_rules' })
+const RulesPage = lazyPage(() => import('../pages/RulesPage/RulesPageSb'), { labelKey: 'loading_rules' })
 const Proctoring = lazyPage(() => import('../pages/Proctoring/Proctoring'), { labelKey: 'loading_test_session' })
 // Stage 5a of the DESIGN.md rewrite: Attempts + Schedule use the new
 // Dock + TopBar + Table/Segmented primitives. Legacy stays reachable
@@ -71,8 +71,8 @@ const Schedule = lazyPage(() => import('../pages/Schedule/ScheduleSb'), { labelK
 const LegacySchedule = lazyPage(() => import('../pages/Schedule/Schedule'), { labelKey: 'loading_schedule' })
 const Profile = lazyPage(() => import('../pages/Profile/ProfileSb'), { labelKey: 'loading_profile' })
 const LegacyProfile = lazyPage(() => import('../pages/Profile/Profile'), { labelKey: 'loading_profile' })
-const NotFound = lazyPage(() => import('../pages/NotFound/NotFound'), { fullPage: true, labelKey: 'loading_page' })
-const AccessDenied = lazyPage(() => import('../pages/AccessDenied/AccessDenied'), { labelKey: 'loading_checking_access' })
+const NotFound = lazyPage(() => import('../pages/NotFound/NotFoundSb'), { fullPage: true, labelKey: 'loading_page' })
+const AccessDenied = lazyPage(() => import('../pages/AccessDenied/AccessDeniedSb'), { labelKey: 'loading_checking_access' })
 const AdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboard/AdminDashboard'), { labelKey: 'loading_admin_dashboard' })
 const AdminExams = lazyPage(() => import('../pages/Admin/AdminExams/AdminExams'), { labelKey: 'loading_tests' })
 const AdminNewTestWizard = lazyPage(() => import('../pages/Admin/AdminNewTestWizard/AdminNewTestWizard'), { labelKey: 'loading_test_editor' })
@@ -213,7 +213,8 @@ function Shell({ children }) {
     location.pathname === '/tests' ||
     location.pathname === '/attempts' ||
     location.pathname === '/schedule' ||
-    location.pathname === '/profile'
+    location.pathname === '/profile' ||
+    location.pathname === '/access-denied'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
