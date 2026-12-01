@@ -1,0 +1,150 @@
+name: Deploy to varexam.syraone.ai
+
+# Deploys this repo to the SyraOne instance on 3c-temp (165.227.133.169):
+#   /opt/syra-testme-syraone/  ← git pull → docker compose up -d --build
+#
+# Target: syraone-production (same docker-compose.yml + docker-compose.local-db.yml).
+# Public URL: https://varexam.syraone.ai (nginx on VM fronts frontend:8201 +
+# backend:8202/api). The varexam.syraone.com host 301s to .ai.
+#
+# Secrets required (set in repo settings → Secrets → Actions):
+#   VM_HOST            — 165.227.133.169
+#   VM_USER            — root
+#   VM_PASSWORD        — root login password
+#   SYRA_POSTGRES_PASSWORD   — passed through to the local-db overlay. Must
+#                              match the value in /opt/syra-testme-syraone/
+#                              backend/.env.docker's POSTGRES_PASSWORD.
+#   SYRA_JWT_SECRET    — seeded into backend/.env.docker's JWT_SECRET.
+#   SYRA_BREVO_API_KEY (optional), SYRA_VIMEO_ACCESS_TOKEN (optional) — email + proctoring video.
+#
+# If any optional secret is unset the deploy still succeeds; the feature just
+# stays disabled on the deployed instance.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-varexam
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Pull + build + verify on 3c-temp
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        env:
+          GIT_SHA: ${{ github.sha }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          password: ${{ secrets.VM_PASSWORD }}
+          port: 22
+          command_timeout: 25m
+          envs: GIT_SHA
+          script: |
+            set -Eeuo pipefail
+            cd /opt/syra-testme-syraone
+
+            VERSION_URL="https://varexam.syraone.ai/api/version"
+            log(){ echo ">>> $*"; }
+
+            # local-db overlay + syraone-specific project name + published ports
+            COMPOSE="docker compose -p syraone-varexam -f docker-compose.yml -f docker-compose.local-db.yml"
+            export SYRA_POSTGRES_PASSWORD='${{ secrets.SYRA_POSTGRES_PASSWORD }}'
+            [ -z "$SYRA_POSTGRES_PASSWORD" ] && { echo "::error::SYRA_POSTGRES_PASSWORD is required"; exit 1; }
+            export POSTGRES_PASSWORD="$SYRA_POSTGRES_PASSWORD"
+            export SYRA_FRONTEND_PUBLISH='127.0.0.1:8201:80'
+            export SYRA_BACKEND_PUBLISH='127.0.0.1:8202:8000'
+            export COMPOSE_PROJECT_NAME='syraone-varexam'
+
+            # Seed the few secrets that can change between CI runs. Leaves
+            # DATABASE_URL and other local values alone.
+            python3 - "$GIT_SHA" <<'PY'
+            import os, sys
+            from pathlib import Path
+
+            sha = sys.argv[1]
+            targets = (
+                Path("/opt/syra-testme-syraone/backend/.env.docker"),
+            )
+            updates = {
+                "JWT_SECRET": os.environ.get("SYRA_JWT_SECRET", "").strip(),
+                "BREVO_API_KEY": os.environ.get("SYRA_BREVO_API_KEY", "").strip(),
+                "VIMEO_ACCESS_TOKEN": os.environ.get("SYRA_VIMEO_ACCESS_TOKEN", "").strip(),
+                "BUILD_SHA": sha,
+            }
+            pending = {k: v for k, v in updates.items() if v}
+            if not pending:
+                sys.exit(0)
+            for path in targets:
+                lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+                seen = set()
+                out = []
+                for line in lines:
+                    key, sep, _ = line.partition("=")
+                    if sep and key in pending:
+                        out.append(f"{key}={pending[key]}")
+                        seen.add(key)
+                    else:
+                        out.append(line)
+                for k, v in pending.items():
+                    if k not in seen:
+                        out.append(f"{k}={v}")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("\n".join(out) + "\n", encoding="utf-8")
+            PY
+            export SYRA_JWT_SECRET='${{ secrets.SYRA_JWT_SECRET }}'
+            export SYRA_BREVO_API_KEY='${{ secrets.SYRA_BREVO_API_KEY }}'
+            export SYRA_VIMEO_ACCESS_TOKEN='${{ secrets.SYRA_VIMEO_ACCESS_TOKEN }}'
+
+            # Fetch target commit (public mirror, no credentials needed).
+            git remote set-url origin "https://github.com/syraone-frontend/syra-testme.git" 2>/dev/null \
+              || git remote add origin "https://github.com/syraone-frontend/syra-testme.git"
+            git fetch origin main
+            PREV_SHA="$(git rev-parse HEAD)"
+            git reset --hard "$GIT_SHA"
+            log "Deploying $GIT_SHA (rollback target: $PREV_SHA)"
+
+            # Rebuild the images that actually changed (frontend code change
+            # → frontend image; backend change → backend/ai-worker). Compose
+            # reuses layer cache so this is fast on the typical PR.
+            $COMPOSE build frontend backend
+
+            # Start / recreate db, redis, backend, frontend. ai-worker gets
+            # bounced only if its image rebuilt. Skip ai-batch-worker (RAM-
+            # constrained VM); re-enable manually with:
+            #   docker compose -p syraone-varexam -f docker-compose.yml \
+            #     -f docker-compose.local-db.yml up -d ai-batch-worker
+            $COMPOSE up -d db redis backend frontend ai-worker
+
+            # Health gate: /api/version must return 200.
+            log "Waiting for /api/version → 200..."
+            OK=0
+            for i in $(seq 1 30); do
+              code=$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "$VERSION_URL" || echo 000)
+              if [ "$code" = "200" ]; then
+                OK=1
+                break
+              fi
+              sleep 5
+            done
+
+            if [ "$OK" != "1" ]; then
+              log "Health gate FAILED — rolling back to $PREV_SHA"
+              $COMPOSE logs --tail=100 backend || true
+              $COMPOSE logs --tail=50 frontend || true
+              if [ "$PREV_SHA" != "$GIT_SHA" ]; then
+                git reset --hard "$PREV_SHA"
+                $COMPOSE build frontend backend
+                $COMPOSE up -d db redis backend frontend ai-worker
+                log "Rolled back to $PREV_SHA"
+              fi
+              exit 1
+            fi
+
+            log "varexam.syraone.ai deploy verified → $GIT_SHA"
