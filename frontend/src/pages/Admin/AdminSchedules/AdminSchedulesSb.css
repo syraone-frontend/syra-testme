@@ -1,0 +1,14 @@
+/* AdminSchedules — list + modal. */
+.sb-admsch__toolbar { margin-bottom: 16px; max-width: 420px; }
+.sb-admsch__alert { margin-bottom: 14px; padding: 12px 16px; border-radius: 18px; font: 500 13px/1.3 var(--font); }
+.sb-admsch__alert--error { background: color-mix(in srgb, var(--tomato) 10%, transparent); color: var(--bad); }
+.sb-admsch__alert--ok    { background: color-mix(in srgb, var(--pine) 12%, transparent); color: var(--pine); }
+.sb-admsch__hint { margin: 30px 0; text-align: center; color: var(--muted); font: 500 13px/1 var(--font); }
+.sb-admsch__empty { margin: 30px 0; padding: 36px; text-align: center; background: var(--glass-2); border: 1px solid var(--line); border-radius: var(--r-card); }
+.sb-admsch__empty h3 { margin: 0; font: 700 18px/1.2 var(--font); color: var(--text); }
+.sb-admsch__name { font: 600 13.5px/1.2 var(--font); color: var(--text); }
+.sb-admsch__row-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
+.sb-admsch__form { display: flex; flex-direction: column; gap: 12px; }
+.sb-admsch__field { display: flex; flex-direction: column; gap: 6px; }
+.sb-admsch__field > span { font: 600 11.5px/1 var(--font); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.sb-admsch__select { height: 42px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass-2); color: var(--text); font: 500 13px/1 var(--font); }
