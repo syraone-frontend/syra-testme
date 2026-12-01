@@ -95,7 +95,10 @@ const AdminNewTestWizard = lazyPage(() => import('../pages/Admin/AdminNewTestWiz
 // create/edit. Legacy at /admin/categories/legacy.
 const AdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategoriesSb'), { labelKey: 'loading_categories' })
 const LegacyAdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategories'), { labelKey: 'loading_categories' })
-const AdminGradingScales = lazyPage(() => import('../pages/Admin/AdminGradingScales/AdminGradingScales'), { labelKey: 'loading_grading_scales' })
+// Stage 4b cont — AdminGradingScalesSb: list + Modal with per-band editor
+// (full validation: non-overlapping, 0-100, unique labels).
+const AdminGradingScales = lazyPage(() => import('../pages/Admin/AdminGradingScales/AdminGradingScalesSb'), { labelKey: 'loading_grading_scales' })
+const LegacyAdminGradingScales = lazyPage(() => import('../pages/Admin/AdminGradingScales/AdminGradingScales'), { labelKey: 'loading_grading_scales' })
 const AdminQuestionPools = lazyPage(() => import('../pages/Admin/AdminQuestionPools/AdminQuestionPools'), { labelKey: 'loading_question_pools' })
 const AdminTestingSessions = lazyPage(() => import('../pages/Admin/AdminTestingSessions/AdminTestingSessions'), { labelKey: 'loading_sessions' })
 const AdminCandidates = lazyPage(() => import('../pages/Admin/AdminCandidates/AdminCandidates'), { labelKey: 'loading_candidates' })
@@ -241,7 +244,8 @@ function Shell({ children }) {
     location.pathname === '/admin/dashboard' ||
     location.pathname === '/admin/tests' ||
     location.pathname === '/admin/categories' ||
-    location.pathname === '/admin/templates'
+    location.pathname === '/admin/templates' ||
+    location.pathname === '/admin/grading-scales'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -511,6 +515,7 @@ const routes = [
       { path: '/admin/categories', element: withAccess(<AdminCategories />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Categories') },
       { path: '/admin/categories/legacy', element: withAccess(<LegacyAdminCategories />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Categories') },
       { path: '/admin/grading-scales', element: withAccess(<AdminGradingScales />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Grading Scales') },
+      { path: '/admin/grading-scales/legacy', element: withAccess(<LegacyAdminGradingScales />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Grading Scales') },
       { path: '/admin/question-pools', element: withAccess(<AdminQuestionPools />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
       { path: '/admin/question-pools/:id', element: withAccess(<QuestionPoolDetail />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
       { path: '/admin/sessions', element: withAccess(<AdminTestingSessions />, ADMIN_OR_INSTRUCTOR_ROLES, 'Assign Schedules') },
