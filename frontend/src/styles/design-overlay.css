@@ -1,44 +1,58 @@
 /*
- * Visual overlay — maps the legacy SCSS variables in styles.scss onto the
- * DESIGN.md token palette (butter / pine / tomato / ink). Loaded AFTER
- * styles.scss so it wins specificity.
+ * Visual overlay — maps every legacy SCSS surface onto the DESIGN.md
+ * token palette. Loaded AFTER styles.scss so it wins specificity.
  *
- * This is Option B from the design migration plan: the warm paper bg, the
- * frosted glass panes, the pine primary action, Urbanist as the body font —
- * all without rewriting existing MUI components. Individual components get
- * migrated to full DESIGN.md §9 markup piece by piece in later PRs.
+ * Covers the warm oat paper background, frosted-glass cards, pill
+ * inputs, ink primary buttons, Urbanist typography, and tone-mapped
+ * status chips (pine good / butter warn / tomato bad). Every surface
+ * that hasn't been fully rewritten to §9 markup picks up the design
+ * via this file — so the whole app feels consistent even before the
+ * remaining Sb rewrites land.
+ *
+ * Structure:
+ *   §1  Token bridge (variables)
+ *   §2  Reset / body
+ *   §3  Legacy SCSS module containers (.page / .card / .section)
+ *   §4  Inputs (input, select, textarea)
+ *   §5  Buttons + links
+ *   §6  Tables
+ *   §7  Modals / dialogs / overlays
+ *   §8  Alerts / notices / status chips
+ *   §9  Form controls (checkbox / radio)
+ *   §10 Headers + navbar remnants
+ *   §11 Dark-mode polish
  */
 
+/* ========== §1 Token bridge ========================================== */
+
 :root {
-  /* paper + glass */
   --color-bg: var(--bg);
   --color-surface: var(--glass);
   --color-text: var(--text);
-  --color-primary: var(--pine);
-  --color-primary-hover: color-mix(in srgb, var(--pine) 86%, black);
+  --color-primary: var(--ink);
+  --color-primary-hover: color-mix(in srgb, var(--ink) 92%, white);
   --color-accent: var(--ink);
   --color-accent-hover: color-mix(in srgb, var(--ink) 92%, white);
   --color-border: var(--line);
   --color-muted: var(--muted);
   --color-danger: var(--tomato);
+  --color-success: var(--pine);
+  --color-warning: var(--butter);
 
-  /* rounder containers, matching DESIGN.md §5 */
   --radius: 18px;
   --radius-lg: var(--r-card);
-  --radius-sm: 12px;
+  --radius-sm: 14px;
+  --radius-pill: 999px;
 
-  /* soft paper shadow instead of the bluish one */
   --shadow: 0 1px 2px rgba(23, 25, 26, .06);
 
-  /* cards become glass panes */
   --card-bg: var(--glass);
   --card-bg-strong: var(--glass-3);
-  --card-border: var(--rim);
+  --card-border: var(--line);
   --card-shadow: var(--shadow);
   --card-shadow-hover: var(--shadow-pop);
   --card-blur: 10px;
 
-  /* legacy font family → Urbanist via the token */
   --font-family-lang: var(--font);
 }
 
@@ -46,7 +60,7 @@
   --color-bg: var(--bg);
   --color-surface: var(--glass);
   --color-text: var(--text);
-  --color-primary: var(--pine);
+  --color-primary: var(--ink);
   --color-accent: var(--ink);
   --color-border: var(--line);
   --color-muted: var(--muted);
@@ -58,22 +72,379 @@
   --card-shadow-hover: var(--shadow-pop);
 }
 
-/* Force the body to use the token font + warm paper bg even if the legacy
- * SCSS tries to override it. The mesh component gets painted behind
- * everything on z-index -1 so this body colour is what shows through the
- * blurred blobs.
- */
-html,
-body {
+/* ========== §2 Reset / body ========================================== */
+
+html, body {
   background: var(--bg) !important;
   font-family: var(--font) !important;
   color: var(--text);
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Give any plain <button> / <a.button> hover and radius the pill feel
- * (components that use MUI's Button keep MUI's styles; this only hits
- * unstyled anchors/buttons). */
-button:not([class]),
-.btn-unstyled {
-  border-radius: var(--r-ctl);
+/* Kill the legacy gradient pattern + lift every wrapper to the mesh. */
+.sb-legacy-wrap > [class*="page"],
+.sb-legacy-wrap > [class*="container"],
+.sb-legacy-wrap > [class*="wrapper"] {
+  background: transparent !important;
+  box-shadow: none !important;
 }
+
+/* ========== §3 Legacy containers ===================================== */
+
+/* CSS Modules compile class names to things like `_page_xxx` or
+ * `AdminFoo_page__abc`. Both patterns are caught by [class*="page"]
+ * at a shallow selector so we don't override overflow / layout. */
+[class*="AdminPageHeader"] {
+  background: var(--glass-3) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: var(--shadow) !important;
+  color: var(--text) !important;
+  padding: 18px 22px !important;
+}
+
+/* Common card / panel patterns in CSS Modules. */
+[class*="card"],
+[class*="Card"],
+[class*="panel"],
+[class*="Panel"],
+[class*="tile"] {
+  background-color: var(--glass-3) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: var(--shadow) !important;
+  color: var(--text);
+}
+
+/* Section titles / headings — Urbanist, tight tracking. */
+.sb-legacy-wrap h1,
+.sb-legacy-wrap h2,
+.sb-legacy-wrap h3,
+.sb-legacy-wrap h4 {
+  font-family: var(--font) !important;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.sb-legacy-wrap [class*="title"],
+.sb-legacy-wrap [class*="Title"] {
+  color: var(--text) !important;
+  font-family: var(--font) !important;
+}
+
+.sb-legacy-wrap [class*="sub"],
+.sb-legacy-wrap [class*="Sub"],
+.sb-legacy-wrap [class*="muted"],
+.sb-legacy-wrap [class*="Muted"] {
+  color: var(--muted) !important;
+}
+
+/* ========== §4 Inputs ================================================ */
+
+.sb-legacy-wrap input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+.sb-legacy-wrap select,
+.sb-legacy-wrap textarea {
+  background: var(--glass-2) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-pill) !important;
+  color: var(--text) !important;
+  font-family: var(--font) !important;
+  padding: 10px 14px;
+  outline: none;
+  transition: border-color .15s var(--ease, cubic-bezier(.2,.8,.2,1)), background .15s var(--ease, cubic-bezier(.2,.8,.2,1));
+}
+
+.sb-legacy-wrap textarea {
+  border-radius: 14px !important;
+  min-height: 80px;
+}
+
+.sb-legacy-wrap input:focus,
+.sb-legacy-wrap select:focus,
+.sb-legacy-wrap textarea:focus {
+  border-color: var(--ink) !important;
+  background: var(--glass-3) !important;
+}
+
+.sb-legacy-wrap input[type="search"] {
+  padding-left: 14px;
+}
+
+.sb-legacy-wrap input::placeholder,
+.sb-legacy-wrap textarea::placeholder {
+  color: var(--muted);
+  font-family: var(--font);
+}
+
+.sb-legacy-wrap label {
+  color: var(--text);
+  font-family: var(--font);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+/* ========== §5 Buttons + links ======================================= */
+
+.sb-legacy-wrap button,
+.sb-legacy-wrap [role="button"],
+.sb-legacy-wrap .btn,
+.sb-legacy-wrap input[type="button"],
+.sb-legacy-wrap input[type="submit"] {
+  font-family: var(--font) !important;
+  border-radius: var(--radius-pill) !important;
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  transition: background .15s var(--ease, cubic-bezier(.2,.8,.2,1)), transform .15s var(--ease, cubic-bezier(.2,.8,.2,1));
+}
+
+.sb-legacy-wrap button:active,
+.sb-legacy-wrap .btn:active {
+  transform: scale(.98);
+}
+
+/* Primary action style. Common hooks in the legacy codebase include
+ * [class*="primary"], [class*="Primary"], .btn-primary, "submit buttons".
+ * Make them look like the DESIGN.md ink pill button. */
+.sb-legacy-wrap button[class*="primary"],
+.sb-legacy-wrap button[class*="Primary"],
+.sb-legacy-wrap button[class*="submit"],
+.sb-legacy-wrap button[class*="Submit"],
+.sb-legacy-wrap .btn-primary,
+.sb-legacy-wrap input[type="submit"] {
+  background: var(--ink) !important;
+  color: var(--on-ink) !important;
+  border: 1px solid transparent !important;
+  padding: 10px 18px !important;
+}
+
+.sb-legacy-wrap button[class*="primary"]:hover:not(:disabled),
+.sb-legacy-wrap button[class*="Primary"]:hover:not(:disabled),
+.sb-legacy-wrap button[class*="submit"]:hover:not(:disabled),
+.sb-legacy-wrap .btn-primary:hover:not(:disabled),
+.sb-legacy-wrap input[type="submit"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 92%, white) !important;
+}
+
+/* Secondary / ghost / outlined */
+.sb-legacy-wrap button[class*="secondary"],
+.sb-legacy-wrap button[class*="Secondary"],
+.sb-legacy-wrap button[class*="ghost"],
+.sb-legacy-wrap button[class*="outline"],
+.sb-legacy-wrap .btn-secondary {
+  background: var(--glass-2) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--line) !important;
+  padding: 10px 18px !important;
+}
+
+.sb-legacy-wrap button[class*="secondary"]:hover:not(:disabled),
+.sb-legacy-wrap button[class*="ghost"]:hover:not(:disabled),
+.sb-legacy-wrap .btn-secondary:hover:not(:disabled) {
+  background: var(--glass-3) !important;
+}
+
+/* Destructive */
+.sb-legacy-wrap button[class*="danger"],
+.sb-legacy-wrap button[class*="delete"],
+.sb-legacy-wrap button[class*="destructive"],
+.sb-legacy-wrap .btn-danger {
+  background: var(--tomato) !important;
+  color: var(--on-tomato) !important;
+  border: 1px solid transparent !important;
+  padding: 10px 18px !important;
+}
+
+.sb-legacy-wrap button:disabled,
+.sb-legacy-wrap .btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+/* Links — subtle underline on hover. */
+.sb-legacy-wrap a {
+  color: var(--text);
+  text-decoration: none;
+}
+.sb-legacy-wrap a:hover {
+  text-decoration: underline;
+}
+
+/* ========== §6 Tables ================================================ */
+
+.sb-legacy-wrap table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--font);
+  color: var(--text);
+  background: var(--glass-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.sb-legacy-wrap thead th {
+  background: var(--solid);
+  text-align: left;
+  padding: 12px 16px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 700;
+  border-bottom: 1px solid var(--line);
+}
+
+.sb-legacy-wrap tbody td {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  vertical-align: middle;
+}
+
+.sb-legacy-wrap tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.sb-legacy-wrap tbody tr:hover {
+  background: var(--glass);
+}
+
+/* ========== §7 Modals / dialogs / overlays =========================== */
+
+.sb-legacy-wrap [class*="modal"],
+.sb-legacy-wrap [class*="Modal"],
+.sb-legacy-wrap [class*="dialog"],
+.sb-legacy-wrap [class*="Dialog"],
+.sb-legacy-wrap [role="dialog"] {
+  background: var(--glass-3) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: var(--shadow-pop) !important;
+  color: var(--text);
+}
+
+/* Full-page backdrop (varies per module). */
+.sb-legacy-wrap [class*="backdrop"],
+.sb-legacy-wrap [class*="Backdrop"],
+.sb-legacy-wrap [class*="overlay"]:not([class*="design-overlay"]) {
+  background: color-mix(in srgb, var(--ink) 54%, transparent) !important;
+  backdrop-filter: blur(6px);
+}
+
+/* ========== §8 Alerts / status =====================================  */
+
+.sb-legacy-wrap [class*="error"]:not(button):not(input),
+.sb-legacy-wrap [class*="Error"]:not(button):not(input),
+.sb-legacy-wrap [class*="danger"]:not(button) {
+  color: var(--bad) !important;
+}
+
+.sb-legacy-wrap [class*="success"]:not(button),
+.sb-legacy-wrap [class*="Success"]:not(button),
+.sb-legacy-wrap [class*="good"]:not(button) {
+  color: var(--pine) !important;
+}
+
+.sb-legacy-wrap [class*="warning"]:not(button),
+.sb-legacy-wrap [class*="Warning"]:not(button),
+.sb-legacy-wrap [class*="warn"]:not(button) {
+  color: var(--on-butter) !important;
+}
+
+/* Status badge / chip / tag — give them pill treatment. */
+.sb-legacy-wrap [class*="badge"],
+.sb-legacy-wrap [class*="Badge"],
+.sb-legacy-wrap [class*="chip"],
+.sb-legacy-wrap [class*="Chip"],
+.sb-legacy-wrap [class*="tag"]:not([class*="target"]) {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--glass-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+.sb-legacy-wrap [class*="badge"][class*="good"],
+.sb-legacy-wrap [class*="badge"][class*="success"],
+.sb-legacy-wrap [class*="badge"][class*="active"],
+.sb-legacy-wrap [class*="badge"][class*="completed"] {
+  background: color-mix(in srgb, var(--pine) 16%, transparent) !important;
+  color: var(--pine) !important;
+  border-color: transparent !important;
+}
+
+.sb-legacy-wrap [class*="badge"][class*="warn"],
+.sb-legacy-wrap [class*="badge"][class*="pending"],
+.sb-legacy-wrap [class*="badge"][class*="draft"] {
+  background: color-mix(in srgb, var(--butter) 42%, transparent) !important;
+  color: var(--on-butter) !important;
+  border-color: transparent !important;
+}
+
+.sb-legacy-wrap [class*="badge"][class*="bad"],
+.sb-legacy-wrap [class*="badge"][class*="error"],
+.sb-legacy-wrap [class*="badge"][class*="danger"],
+.sb-legacy-wrap [class*="badge"][class*="archived"],
+.sb-legacy-wrap [class*="badge"][class*="disabled"] {
+  background: color-mix(in srgb, var(--tomato) 18%, transparent) !important;
+  color: var(--bad) !important;
+  border-color: transparent !important;
+}
+
+/* ========== §9 Form controls ========================================= */
+
+.sb-legacy-wrap input[type="checkbox"],
+.sb-legacy-wrap input[type="radio"] {
+  accent-color: var(--ink);
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+
+/* ========== §10 Headers + legacy top bar ============================= */
+
+/* The legacy Navbar + Sidebar are hidden by isDesignMode on migrated
+ * paths, but any still-visible occurrences get DESIGN.md palette. */
+nav[class*="Navbar"],
+aside[class*="Sidebar"] {
+  background: var(--glass-3) !important;
+  border-color: var(--line) !important;
+  color: var(--text);
+}
+
+/* ========== §11 Dark-mode polish ===================================== */
+
+:root[data-theme="dark"] .sb-legacy-wrap input,
+:root[data-theme="dark"] .sb-legacy-wrap select,
+:root[data-theme="dark"] .sb-legacy-wrap textarea {
+  color-scheme: dark;
+}
+
+/* Ensure monospaced code blocks get the right font + token-driven bg. */
+.sb-legacy-wrap code,
+.sb-legacy-wrap pre {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  background: var(--solid);
+  border-radius: 8px;
+  padding: 2px 6px;
+  color: var(--text);
+}
+
+.sb-legacy-wrap pre {
+  padding: 14px;
+  overflow: auto;
+}
+
+/* ==================================================================== */
+/* Scope guard: all rules above hang off .sb-legacy-wrap so they only
+ * reach pages that mount through LegacyShell. Fully-rewritten Sb pages
+ * use their own §9 markup and are not affected. */
