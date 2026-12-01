@@ -259,8 +259,10 @@ function Shell({ children }) {
   const isTestJourneyMode = /^\/tests\/[^/]+(\/(system-check|verify-identity|rules))?$/.test(location.pathname)
   const isVideoReviewMode = /^\/admin\/(videos|attempts\/[^/]+\/videos)/.test(location.pathname)
   // Routes that render the DESIGN.md shell (AppShell + Dock + TopBar) handle
-  // their own chrome, so the legacy Navbar + Sidebar must be hidden. Each
-  // Stage of the design migration adds entries here as it converts pages.
+  // their own chrome, so the legacy Navbar + Sidebar must be hidden. The
+  // regex matches every /admin/* route except those ending in /legacy (the
+  // intentionally-unwrapped legacy pages), so new admin Sb pages don't need
+  // to be added here one by one.
   const isDesignMode =
     location.pathname === '/' ||
     location.pathname === '/tests' ||
@@ -269,26 +271,9 @@ function Shell({ children }) {
     location.pathname === '/profile' ||
     location.pathname === '/access-denied' ||
     location.pathname === '/change-password' ||
-    location.pathname === '/admin' ||
-    location.pathname === '/admin/dashboard' ||
-    location.pathname === '/admin/tests' ||
-    location.pathname === '/admin/categories' ||
-    location.pathname === '/admin/templates' ||
-    location.pathname === '/admin/grading-scales' ||
-    location.pathname === '/admin/audit-log' ||
-    location.pathname === '/admin/subscribers' ||
-    location.pathname === '/admin/maintenance' ||
-    location.pathname === '/admin/settings' ||
-    location.pathname === '/admin/certificates' ||
     location.pathname === '/training' ||
     location.pathname === '/surveys' ||
-    location.pathname === '/admin/predefined-reports' ||
-    location.pathname === '/admin/integrations' ||
-    location.pathname === '/admin/favorite-reports' ||
-    location.pathname === '/admin/report-builder' ||
-    location.pathname === '/admin/reports' ||
-    location.pathname === '/admin/roles' ||
-    location.pathname === '/admin/live-monitor'
+    /^\/admin(\/(?!.*\/legacy(\/|$)).*)?$/.test(location.pathname)
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
