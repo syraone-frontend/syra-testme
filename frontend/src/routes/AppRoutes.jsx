@@ -103,7 +103,9 @@ const AdminQuestionPools = lazyPage(() => import('../pages/Admin/AdminQuestionPo
 const AdminTestingSessions = lazyPage(() => import('../pages/Admin/AdminTestingSessions/AdminTestingSessions'), { labelKey: 'loading_sessions' })
 const AdminCandidates = lazyPage(() => import('../pages/Admin/AdminCandidates/AdminCandidates'), { labelKey: 'loading_candidates' })
 const AdminAttemptAnalysis = lazyPage(() => import('../pages/Admin/AdminAttemptAnalysis/AdminAttemptAnalysis'), { labelKey: 'loading_attempt_analysis' })
-const AdminRolesPermissions = lazyPage(() => import('../pages/Admin/AdminRolesPermissions/AdminRolesPermissions'), { labelKey: 'loading_role_permissions' })
+// Stage 4b cont — AdminRolesPermissionsSb: feature × role matrix.
+const AdminRolesPermissions = lazyPage(() => import('../pages/Admin/AdminRolesPermissions/AdminRolesPermissionsSb'), { labelKey: 'loading_role_permissions' })
+const LegacyAdminRolesPermissions = lazyPage(() => import('../pages/Admin/AdminRolesPermissions/AdminRolesPermissions'), { labelKey: 'loading_role_permissions' })
 const AdminUsers = lazyPage(() => import('../pages/Admin/AdminUsers/AdminUsers'), { labelKey: 'loading_users' })
 // Stage 4b cont — AdminTemplatesSb: list + Modal with JSON editor,
 // ownership filter. Legacy at /admin/templates/legacy.
@@ -151,7 +153,10 @@ const LegacyAdminCustomReports = lazyPage(() => import('../pages/Admin/AdminCust
 // per-row JSON detail expansion. Legacy at /admin/audit-log/legacy.
 const AdminAuditLog = lazyPage(() => import('../pages/Admin/AdminAuditLog/AdminAuditLogSb'), { labelKey: 'loading_audit_log' })
 const LegacyAdminAuditLog = lazyPage(() => import('../pages/Admin/AdminAuditLog/AdminAuditLog'), { labelKey: 'loading_audit_log' })
-const AdminLiveMonitor = lazyPage(() => import('../pages/Admin/AdminLiveMonitor/AdminLiveMonitor'), { labelKey: 'loading_live_monitor' })
+// Stage 4b cont — AdminLiveMonitorSb: outer session list on new shell
+// (WebSocket live viewer stays on legacy to avoid risk to real-time flow).
+const AdminLiveMonitor = lazyPage(() => import('../pages/Admin/AdminLiveMonitor/AdminLiveMonitorSb'), { labelKey: 'loading_live_monitor' })
+const LegacyAdminLiveMonitor = lazyPage(() => import('../pages/Admin/AdminLiveMonitor/AdminLiveMonitor'), { labelKey: 'loading_live_monitor' })
 const Maintenance = lazyPage(() => import('../pages/Maintenance/Maintenance'), { fullPage: true, labelKey: 'loading_maintenance_notice' })
 
 const MAINTENANCE_CACHE_TTL_MS = 120000
@@ -281,7 +286,9 @@ function Shell({ children }) {
     location.pathname === '/admin/integrations' ||
     location.pathname === '/admin/favorite-reports' ||
     location.pathname === '/admin/report-builder' ||
-    location.pathname === '/admin/reports'
+    location.pathname === '/admin/reports' ||
+    location.pathname === '/admin/roles' ||
+    location.pathname === '/admin/live-monitor'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -560,8 +567,10 @@ const routes = [
       { path: '/admin/candidates', element: withAccess(<AdminCandidates />, ANALYSIS_ROLES, 'View Attempt Analysis') },
       { path: '/admin/attempt-analysis', element: withAccess(<AdminAttemptAnalysis />, ANALYSIS_ROLES, 'View Attempt Analysis') },
       { path: '/admin/live-monitor', element: withAccess(<AdminLiveMonitor />, ANALYSIS_ROLES, 'View Attempt Analysis') },
+      { path: '/admin/live-monitor/legacy', element: withAccess(<LegacyAdminLiveMonitor />, ANALYSIS_ROLES, 'View Attempt Analysis') },
       { path: '/admin/users', element: withAccess(<AdminUsers />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Users') },
       { path: '/admin/roles', element: withAccess(<AdminRolesPermissions />, SUPER_ADMIN, 'Manage Roles') },
+      { path: '/admin/roles/legacy', element: withAccess(<LegacyAdminRolesPermissions />, SUPER_ADMIN, 'Manage Roles') },
       { path: '/admin/templates', element: withAccess(<AdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
       { path: '/admin/templates/legacy', element: withAccess(<LegacyAdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
       { path: '/admin/certificates', element: withAccess(<AdminCertificates />, ADMIN_ROLES, 'Edit Tests') },
