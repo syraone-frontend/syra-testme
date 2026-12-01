@@ -449,6 +449,36 @@ aside[class*="Sidebar"] {
   color: var(--text);
 }
 
+/* ========== §10b Empty / no-data cards =============================== *
+ * Dozens of legacy .module.scss files use .emptyState / .empty / .noData
+ * built on `var(--color-surface)` with a dashed border. CSS Modules hash
+ * the class names at build time, so we match them via [class*="…"] and
+ * paint them with the §9.3 glass look to replace the slate-blue surface
+ * that the legacy dark-mode token (#1e293b) would otherwise produce. */
+
+.sb-legacy-wrap [class*="emptyState"],
+.sb-legacy-wrap [class*="empty-state"],
+.sb-legacy-wrap [class*="emptyCard"],
+.sb-legacy-wrap [class*="noResults"],
+.sb-legacy-wrap [class*="noData"] {
+  background: var(--glass) !important;
+  border: 1px dashed var(--line) !important;
+  color: var(--text) !important;
+  border-radius: var(--r-card) !important;
+}
+
+/* The bare `.empty` class is reused in a lot of modules for different
+ * things (sometimes a tiny inline hint, sometimes a full card). Only
+ * repaint the ones that have the card-sized padding by matching the
+ * common parent containers legacy pages wrap them in. */
+.sb-legacy-wrap [class*="__empty"],
+.sb-legacy-wrap [class*="_empty "] {
+  background: var(--glass) !important;
+  border: 1px dashed var(--line) !important;
+  color: var(--text) !important;
+  border-radius: var(--r-card) !important;
+}
+
 /* ========== §11 Dark-mode polish ===================================== */
 
 :root[data-theme="dark"] .sb-legacy-wrap input,
