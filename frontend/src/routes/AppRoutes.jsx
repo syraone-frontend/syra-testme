@@ -124,7 +124,9 @@ const AdminPredefinedReports = lazyPage(() => import('../pages/Admin/AdminPredef
 const AdminFavoriteReports = lazyPage(() => import('../pages/Admin/AdminFavoriteReports/AdminFavoriteReports'), { labelKey: 'loading_favorites' })
 const AdminIntegrations = lazyPage(() => import('../pages/Admin/AdminIntegrations/AdminIntegrations'), { labelKey: 'loading_integrations' })
 const AdminMaintenance = lazyPage(() => import('../pages/Admin/AdminMaintenance/AdminMaintenance'), { labelKey: 'loading_maintenance' })
-const AdminSubscribers = lazyPage(() => import('../pages/Admin/AdminSubscribers/AdminSubscribers'), { labelKey: 'loading_subscribers' })
+// Stage 4b cont — AdminSubscribersSb: add+list with two-click remove.
+const AdminSubscribers = lazyPage(() => import('../pages/Admin/AdminSubscribers/AdminSubscribersSb'), { labelKey: 'loading_subscribers' })
+const LegacyAdminSubscribers = lazyPage(() => import('../pages/Admin/AdminSubscribers/AdminSubscribers'), { labelKey: 'loading_subscribers' })
 const AdminCustomReports = lazyPage(() => import('../pages/Admin/AdminCustomReports/AdminCustomReports'), { labelKey: 'loading_custom_reports' })
 // Stage 4b cont — AdminAuditLogSb: Table + PillInput filters +
 // per-row JSON detail expansion. Legacy at /admin/audit-log/legacy.
@@ -249,7 +251,8 @@ function Shell({ children }) {
     location.pathname === '/admin/categories' ||
     location.pathname === '/admin/templates' ||
     location.pathname === '/admin/grading-scales' ||
-    location.pathname === '/admin/audit-log'
+    location.pathname === '/admin/audit-log' ||
+    location.pathname === '/admin/subscribers'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -542,6 +545,7 @@ const routes = [
       { path: '/admin/integrations', element: withAccess(<AdminIntegrations />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/maintenance', element: withAccess(<AdminMaintenance />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/subscribers', element: withAccess(<AdminSubscribers />, ADMIN_ROLES, 'System Settings') },
+      { path: '/admin/subscribers/legacy', element: withAccess(<LegacyAdminSubscribers />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/audit-log', element: withAccess(<AdminAuditLog />, ADMIN_ROLES, 'View Audit Log') },
       { path: '/admin/audit-log/legacy', element: withAccess(<LegacyAdminAuditLog />, ADMIN_ROLES, 'View Audit Log') },
     ],
