@@ -100,9 +100,28 @@ Still pending:
   existing `listTests` endpoint + `normalizeTest` adapter.
 - `/tests` (LEARNER) now renders `ExamsSb`. Legacy Exams stays
   reachable at `/tests/legacy`.
-- Still pending in later Stage-4 PRs:
-  - `AdminNewTestWizard` → cards + `PillInput` + `Segmented` control.
-  - `AdminManageTestPage`, `QuestionPoolDetail` → tables per §9.7.
+Stage 4b — AdminDashboard (this PR):
+- `design/shell/adminNav.jsx` — shared admin Dock items + TopBar tabs
+  (Dashboard / Tests / Candidates / Sessions / Reports + Settings dock
+  entry). Mirrors `learnerNav.jsx` for the admin role.
+- `pages/Admin/AdminDashboard/AdminDashboardSb.jsx` — hero Card
+  (eyebrow + title + sub + meta + action row) with four tone-coded
+  hero stats (pine / butter / tomato / ink), rounded-pill attention
+  strip (4 chips), and 8-cell KPI grid. Reuses existing
+  `adminApi.dashboard()` + `adminApi.auditLog()` + `EMPTY_DASHBOARD` +
+  formatters so the data layer is unchanged.
+- Reuses legacy `DashboardAnalytics` + `DashboardOperations`
+  sub-components unchanged — charts + audit table keep working on
+  their current styling until Stage 6 restyles them.
+- `/admin` + `/admin/dashboard` → AdminDashboardSb; legacy at
+  `/admin/dashboard/legacy`.
+- `isDesignMode` extended so legacy chrome hides on both paths.
+
+Still pending in later Stage-4 PRs:
+- `AdminExams` list (column toggles, filters, bulk, pagination) →
+  §9.7 Table + Segmented filters.
+- `AdminNewTestWizard` → cards + `PillInput` + `Segmented` control.
+- `AdminManageTestPage`, `QuestionPoolDetail` → tables per §9.7.
 
 ### 🟡 Stage 5 — Attempt / proctoring / results (this PR covers list surfaces)
 

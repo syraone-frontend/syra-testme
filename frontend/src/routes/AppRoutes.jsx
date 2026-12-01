@@ -80,7 +80,11 @@ const Profile = lazyPage(() => import('../pages/Profile/ProfileSb'), { labelKey:
 const LegacyProfile = lazyPage(() => import('../pages/Profile/Profile'), { labelKey: 'loading_profile' })
 const NotFound = lazyPage(() => import('../pages/NotFound/NotFoundSb'), { fullPage: true, labelKey: 'loading_page' })
 const AccessDenied = lazyPage(() => import('../pages/AccessDenied/AccessDeniedSb'), { labelKey: 'loading_checking_access' })
-const AdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboard/AdminDashboard'), { labelKey: 'loading_admin_dashboard' })
+// Stage 4b: AdminDashboardSb is the first admin page on the new shell.
+// Reuses DashboardAnalytics + DashboardOperations unchanged — charts
+// get their final pass in Stage 6. Legacy at /admin/dashboard/legacy.
+const AdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboard/AdminDashboardSb'), { labelKey: 'loading_admin_dashboard' })
+const LegacyAdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboard/AdminDashboard'), { labelKey: 'loading_admin_dashboard' })
 const AdminExams = lazyPage(() => import('../pages/Admin/AdminExams/AdminExams'), { labelKey: 'loading_tests' })
 const AdminNewTestWizard = lazyPage(() => import('../pages/Admin/AdminNewTestWizard/AdminNewTestWizard'), { labelKey: 'loading_test_editor' })
 const AdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategories'), { labelKey: 'loading_categories' })
@@ -222,7 +226,9 @@ function Shell({ children }) {
     location.pathname === '/schedule' ||
     location.pathname === '/profile' ||
     location.pathname === '/access-denied' ||
-    location.pathname === '/change-password'
+    location.pathname === '/change-password' ||
+    location.pathname === '/admin' ||
+    location.pathname === '/admin/dashboard'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -479,6 +485,7 @@ const routes = [
 
       { path: '/admin', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
       { path: '/admin/dashboard', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
+      { path: '/admin/dashboard/legacy', element: withAccess(<LegacyAdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
       { path: '/admin/tests', element: withAccess(<AdminExams />, ADMIN_ROLES, 'Edit Tests') },
       { path: '/admin/tests/:id', element: <LegacyTestDetailRedirect /> },
       { path: '/admin/tests/:id/manage', element: withAccess(<AdminManageTestPage />, ADMIN_ROLES, 'Edit Tests') },
