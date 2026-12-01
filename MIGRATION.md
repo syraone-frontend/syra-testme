@@ -117,8 +117,19 @@ Stage 5b — exam-entry + profile (this PR):
   + sibling Password Card. Reuses `updateProfile` + `changePassword`
   + `useUnsavedChanges`. Legacy at `/profile/legacy`.
 
+Stage 5c — pre-attempt + status screens (this PR):
+- `pages/RulesPage/RulesPageSb.jsx` — bare-mesh centred rules screen.
+  Prereq cards (good tone when satisfied, warn when pending), rule
+  list with tomato bullets, agreement checkbox, start action that
+  reuses `resolveAttempt`, identity gating, and fullscreen handoff
+  from legacy — only markup swaps.
+- `pages/AccessDenied/AccessDeniedSb.jsx` — centred glass card with
+  tomato badge + role-aware home link.
+- `pages/NotFound/NotFoundSb.jsx` — outsize butter 404 chip + glass
+  copy card with home CTA.
+
 Still pending in later Stage-5 PRs:
-- `SystemCheckPage`, `VerifyIdentityPage`, `RulesPage`, `AttemptResult`.
+- `SystemCheckPage`, `VerifyIdentityPage`, `AttemptResult`.
 - Proctoring overlay stays functional during the migration; its UI
   swaps in last.
 
