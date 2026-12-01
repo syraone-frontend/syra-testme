@@ -123,7 +123,9 @@ const MySurveys = lazyPage(() => import('../pages/MySurveys/MySurveys'), { label
 const AdminPredefinedReports = lazyPage(() => import('../pages/Admin/AdminPredefinedReports/AdminPredefinedReports'), { labelKey: 'loading_predefined_reports' })
 const AdminFavoriteReports = lazyPage(() => import('../pages/Admin/AdminFavoriteReports/AdminFavoriteReports'), { labelKey: 'loading_favorites' })
 const AdminIntegrations = lazyPage(() => import('../pages/Admin/AdminIntegrations/AdminIntegrations'), { labelKey: 'loading_integrations' })
-const AdminMaintenance = lazyPage(() => import('../pages/Admin/AdminMaintenance/AdminMaintenance'), { labelKey: 'loading_maintenance' })
+// Stage 4b cont — AdminMaintenanceSb: mode Segmented + banner preview.
+const AdminMaintenance = lazyPage(() => import('../pages/Admin/AdminMaintenance/AdminMaintenanceSb'), { labelKey: 'loading_maintenance' })
+const LegacyAdminMaintenance = lazyPage(() => import('../pages/Admin/AdminMaintenance/AdminMaintenance'), { labelKey: 'loading_maintenance' })
 // Stage 4b cont — AdminSubscribersSb: add+list with two-click remove.
 const AdminSubscribers = lazyPage(() => import('../pages/Admin/AdminSubscribers/AdminSubscribersSb'), { labelKey: 'loading_subscribers' })
 const LegacyAdminSubscribers = lazyPage(() => import('../pages/Admin/AdminSubscribers/AdminSubscribers'), { labelKey: 'loading_subscribers' })
@@ -252,7 +254,8 @@ function Shell({ children }) {
     location.pathname === '/admin/templates' ||
     location.pathname === '/admin/grading-scales' ||
     location.pathname === '/admin/audit-log' ||
-    location.pathname === '/admin/subscribers'
+    location.pathname === '/admin/subscribers' ||
+    location.pathname === '/admin/maintenance'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -544,6 +547,7 @@ const routes = [
       { path: '/admin/report-builder', element: withAccess(<AdminCustomReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/integrations', element: withAccess(<AdminIntegrations />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/maintenance', element: withAccess(<AdminMaintenance />, ADMIN_ROLES, 'System Settings') },
+      { path: '/admin/maintenance/legacy', element: withAccess(<LegacyAdminMaintenance />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/subscribers', element: withAccess(<AdminSubscribers />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/subscribers/legacy', element: withAccess(<LegacyAdminSubscribers />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/audit-log', element: withAccess(<AdminAuditLog />, ADMIN_ROLES, 'View Audit Log') },
