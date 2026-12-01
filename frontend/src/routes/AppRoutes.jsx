@@ -58,9 +58,14 @@ const SystemCheckPage = lazyPage(() => import('../pages/SystemCheckPage/SystemCh
 const VerifyIdentityPage = lazyPage(() => import('../pages/VerifyIdentityPage/VerifyIdentityPage'), { labelKey: 'loading_identity_check' })
 const RulesPage = lazyPage(() => import('../pages/RulesPage/RulesPage'), { labelKey: 'loading_rules' })
 const Proctoring = lazyPage(() => import('../pages/Proctoring/Proctoring'), { labelKey: 'loading_test_session' })
-const Attempts = lazyPage(() => import('../pages/Attempts/Attempts'), { labelKey: 'loading_attempts' })
+// Stage 5a of the DESIGN.md rewrite: Attempts + Schedule use the new
+// Dock + TopBar + Table/Segmented primitives. Legacy stays reachable
+// at /attempts/legacy + /schedule/legacy.
+const Attempts = lazyPage(() => import('../pages/Attempts/AttemptsSb'), { labelKey: 'loading_attempts' })
+const LegacyAttempts = lazyPage(() => import('../pages/Attempts/Attempts'), { labelKey: 'loading_attempts' })
 const AttemptResult = lazyPage(() => import('../pages/AttemptResult/AttemptResult'), { labelKey: 'loading_results' })
-const Schedule = lazyPage(() => import('../pages/Schedule/Schedule'), { labelKey: 'loading_schedule' })
+const Schedule = lazyPage(() => import('../pages/Schedule/ScheduleSb'), { labelKey: 'loading_schedule' })
+const LegacySchedule = lazyPage(() => import('../pages/Schedule/Schedule'), { labelKey: 'loading_schedule' })
 const Profile = lazyPage(() => import('../pages/Profile/Profile'), { labelKey: 'loading_profile' })
 const NotFound = lazyPage(() => import('../pages/NotFound/NotFound'), { fullPage: true, labelKey: 'loading_page' })
 const AccessDenied = lazyPage(() => import('../pages/AccessDenied/AccessDenied'), { labelKey: 'loading_checking_access' })
@@ -201,7 +206,9 @@ function Shell({ children }) {
   // Stage of the design migration adds entries here as it converts pages.
   const isDesignMode =
     location.pathname === '/' ||
-    location.pathname === '/tests'
+    location.pathname === '/tests' ||
+    location.pathname === '/attempts' ||
+    location.pathname === '/schedule'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -444,9 +451,11 @@ const routes = [
       { path: '/tests/:testId/rules', element: <RulesPage /> },
       { path: '/attempts/:attemptId/take', element: <Proctoring /> },
       { path: '/attempts', element: withAccess(<Attempts />, undefined, 'View Own Attempts') },
+      { path: '/attempts/legacy', element: withAccess(<LegacyAttempts />, undefined, 'View Own Attempts') },
       { path: '/attempts/:id', element: <AttemptResult /> },
       { path: '/attempt-result/:id', element: <AttemptResult /> },
       { path: '/schedule', element: withAccess(<Schedule />, undefined, 'View Own Schedule') },
+      { path: '/schedule/legacy', element: withAccess(<LegacySchedule />, undefined, 'View Own Schedule') },
       { path: '/profile', element: <Profile /> },
 
       { path: '/admin', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
