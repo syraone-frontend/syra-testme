@@ -65,11 +65,11 @@ export default function LoginSb() {
       if (status === 429) {
         const seconds = readRetryAfterSeconds(err?.response?.headers) ?? 60;
         startCooldown(seconds);
-        setError(t?.('auth.rate_limited', { seconds }) || `Too many attempts. Try again in ${seconds}s.`);
+        setError(`Too many attempts. Try again in ${seconds}s.`);
       } else if (status === 401) {
-        setError(t?.('auth.invalid_credentials') || 'Wrong email or password.');
+        setError(t?.('login_failed') || 'Wrong email or password.');
       } else {
-        setError(pickErrorMessage(err, t?.('auth.generic_error') || 'Login failed. Try again.'));
+        setError(pickErrorMessage(err, 'Login failed. Try again.'));
       }
     } finally {
       setLoading(false);
@@ -79,8 +79,8 @@ export default function LoginSb() {
   const submitLabel = secondsLeft > 0
     ? `Wait ${secondsLeft}s`
     : loading
-    ? (t?.('auth.signing_in') || 'Signing in…')
-    : (t?.('auth.sign_in') || 'Sign in');
+    ? (t?.('loading_sign_in') || 'Signing in…')
+    : (t?.('sign_in') || 'Sign in');
 
   return (
     <AppShell bare>
@@ -104,7 +104,7 @@ export default function LoginSb() {
 
           <form onSubmit={handleSubmit} className="sb-login__form" noValidate>
             <PillInput
-              label={t?.('auth.email') || 'Email'}
+              label={t?.('email') || 'Email'}
               type="email"
               autoComplete="email"
               required
@@ -115,7 +115,7 @@ export default function LoginSb() {
 
             <div className="sb-login__password">
               <PillInput
-                label={t?.('auth.password') || 'Password'}
+                label={t?.('password') || 'Password'}
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 required
@@ -146,7 +146,7 @@ export default function LoginSb() {
 
             <div className="sb-login__links">
               <Link to="/forgot-password" className="sb-login__link">
-                {t?.('auth.forgot_password') || 'Forgot password?'}
+                Forgot password?
               </Link>
             </div>
           </form>

@@ -91,7 +91,10 @@ const LegacyAdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboar
 const AdminExams = lazyPage(() => import('../pages/Admin/AdminExams/AdminExamsSb'), { labelKey: 'loading_tests' })
 const LegacyAdminExams = lazyPage(() => import('../pages/Admin/AdminExams/AdminExams'), { labelKey: 'loading_tests' })
 const AdminNewTestWizard = lazyPage(() => import('../pages/Admin/AdminNewTestWizard/AdminNewTestWizard'), { labelKey: 'loading_test_editor' })
-const AdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategories'), { labelKey: 'loading_categories' })
+// Stage 4b cont — AdminCategoriesSb: Table + Segmented filter + Modal
+// create/edit. Legacy at /admin/categories/legacy.
+const AdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategoriesSb'), { labelKey: 'loading_categories' })
+const LegacyAdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategories'), { labelKey: 'loading_categories' })
 const AdminGradingScales = lazyPage(() => import('../pages/Admin/AdminGradingScales/AdminGradingScales'), { labelKey: 'loading_grading_scales' })
 const AdminQuestionPools = lazyPage(() => import('../pages/Admin/AdminQuestionPools/AdminQuestionPools'), { labelKey: 'loading_question_pools' })
 const AdminTestingSessions = lazyPage(() => import('../pages/Admin/AdminTestingSessions/AdminTestingSessions'), { labelKey: 'loading_sessions' })
@@ -233,7 +236,8 @@ function Shell({ children }) {
     location.pathname === '/change-password' ||
     location.pathname === '/admin' ||
     location.pathname === '/admin/dashboard' ||
-    location.pathname === '/admin/tests'
+    location.pathname === '/admin/tests' ||
+    location.pathname === '/admin/categories'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -501,6 +505,7 @@ const routes = [
       { path: '/admin/videos/:attemptId', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
       { path: '/admin/videos', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
       { path: '/admin/categories', element: withAccess(<AdminCategories />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Categories') },
+      { path: '/admin/categories/legacy', element: withAccess(<LegacyAdminCategories />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Categories') },
       { path: '/admin/grading-scales', element: withAccess(<AdminGradingScales />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Grading Scales') },
       { path: '/admin/question-pools', element: withAccess(<AdminQuestionPools />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
       { path: '/admin/question-pools/:id', element: withAccess(<QuestionPoolDetail />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
