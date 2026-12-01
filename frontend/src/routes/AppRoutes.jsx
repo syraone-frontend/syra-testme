@@ -130,7 +130,9 @@ const LegacyMySurveys = lazyPage(() => import('../pages/MySurveys/MySurveys'), {
 // Stage 4b cont — AdminPredefinedReportsSb: 3 canned-report cards.
 const AdminPredefinedReports = lazyPage(() => import('../pages/Admin/AdminPredefinedReports/AdminPredefinedReportsSb'), { labelKey: 'loading_predefined_reports' })
 const LegacyAdminPredefinedReports = lazyPage(() => import('../pages/Admin/AdminPredefinedReports/AdminPredefinedReports'), { labelKey: 'loading_predefined_reports' })
-const AdminFavoriteReports = lazyPage(() => import('../pages/Admin/AdminFavoriteReports/AdminFavoriteReports'), { labelKey: 'loading_favorites' })
+// Stage 4b cont — AdminFavoriteReportsSb: bookmarks list + Modal add.
+const AdminFavoriteReports = lazyPage(() => import('../pages/Admin/AdminFavoriteReports/AdminFavoriteReportsSb'), { labelKey: 'loading_favorites' })
+const LegacyAdminFavoriteReports = lazyPage(() => import('../pages/Admin/AdminFavoriteReports/AdminFavoriteReports'), { labelKey: 'loading_favorites' })
 // Stage 4b cont — AdminIntegrationsSb: 3 channel cards + test.
 const AdminIntegrations = lazyPage(() => import('../pages/Admin/AdminIntegrations/AdminIntegrationsSb'), { labelKey: 'loading_integrations' })
 const LegacyAdminIntegrations = lazyPage(() => import('../pages/Admin/AdminIntegrations/AdminIntegrations'), { labelKey: 'loading_integrations' })
@@ -140,7 +142,9 @@ const LegacyAdminMaintenance = lazyPage(() => import('../pages/Admin/AdminMainte
 // Stage 4b cont — AdminSubscribersSb: add+list with two-click remove.
 const AdminSubscribers = lazyPage(() => import('../pages/Admin/AdminSubscribers/AdminSubscribersSb'), { labelKey: 'loading_subscribers' })
 const LegacyAdminSubscribers = lazyPage(() => import('../pages/Admin/AdminSubscribers/AdminSubscribers'), { labelKey: 'loading_subscribers' })
-const AdminCustomReports = lazyPage(() => import('../pages/Admin/AdminCustomReports/AdminCustomReports'), { labelKey: 'loading_custom_reports' })
+// Stage 4b cont — AdminCustomReportsSb: dataset+col picker + preview Table.
+const AdminCustomReports = lazyPage(() => import('../pages/Admin/AdminCustomReports/AdminCustomReportsSb'), { labelKey: 'loading_custom_reports' })
+const LegacyAdminCustomReports = lazyPage(() => import('../pages/Admin/AdminCustomReports/AdminCustomReports'), { labelKey: 'loading_custom_reports' })
 // Stage 4b cont — AdminAuditLogSb: Table + PillInput filters +
 // per-row JSON detail expansion. Legacy at /admin/audit-log/legacy.
 const AdminAuditLog = lazyPage(() => import('../pages/Admin/AdminAuditLog/AdminAuditLogSb'), { labelKey: 'loading_audit_log' })
@@ -272,7 +276,9 @@ function Shell({ children }) {
     location.pathname === '/training' ||
     location.pathname === '/surveys' ||
     location.pathname === '/admin/predefined-reports' ||
-    location.pathname === '/admin/integrations'
+    location.pathname === '/admin/integrations' ||
+    location.pathname === '/admin/favorite-reports' ||
+    location.pathname === '/admin/report-builder'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -566,7 +572,9 @@ const routes = [
       { path: '/admin/predefined-reports', element: withAccess(<AdminPredefinedReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/predefined-reports/legacy', element: withAccess(<LegacyAdminPredefinedReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/favorite-reports', element: withAccess(<AdminFavoriteReports />, ADMIN_ROLES, 'Generate Reports') },
+      { path: '/admin/favorite-reports/legacy', element: withAccess(<LegacyAdminFavoriteReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/report-builder', element: withAccess(<AdminCustomReports />, ADMIN_ROLES, 'Generate Reports') },
+      { path: '/admin/report-builder/legacy', element: withAccess(<LegacyAdminCustomReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/integrations', element: withAccess(<AdminIntegrations />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/integrations/legacy', element: withAccess(<LegacyAdminIntegrations />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/maintenance', element: withAccess(<AdminMaintenance />, ADMIN_ROLES, 'System Settings') },
