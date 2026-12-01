@@ -102,7 +102,10 @@ const AdminCandidates = lazyPage(() => import('../pages/Admin/AdminCandidates/Ad
 const AdminAttemptAnalysis = lazyPage(() => import('../pages/Admin/AdminAttemptAnalysis/AdminAttemptAnalysis'), { labelKey: 'loading_attempt_analysis' })
 const AdminRolesPermissions = lazyPage(() => import('../pages/Admin/AdminRolesPermissions/AdminRolesPermissions'), { labelKey: 'loading_role_permissions' })
 const AdminUsers = lazyPage(() => import('../pages/Admin/AdminUsers/AdminUsers'), { labelKey: 'loading_users' })
-const AdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplates/AdminTemplates'), { labelKey: 'loading_templates' })
+// Stage 4b cont — AdminTemplatesSb: list + Modal with JSON editor,
+// ownership filter. Legacy at /admin/templates/legacy.
+const AdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplates/AdminTemplatesSb'), { labelKey: 'loading_templates' })
+const LegacyAdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplates/AdminTemplates'), { labelKey: 'loading_templates' })
 const AdminCertificates = lazyPage(() => import('../pages/Admin/AdminCertificates/AdminCertificates'), { labelKey: 'loading_certificates' })
 const AdminReports = lazyPage(() => import('../pages/Admin/AdminReports/AdminReports'), { labelKey: 'loading_reports' })
 const AdminCourses = lazyPage(() => import('../pages/Admin/AdminCourses/AdminCourses'), { labelKey: 'loading_courses' })
@@ -237,7 +240,8 @@ function Shell({ children }) {
     location.pathname === '/admin' ||
     location.pathname === '/admin/dashboard' ||
     location.pathname === '/admin/tests' ||
-    location.pathname === '/admin/categories'
+    location.pathname === '/admin/categories' ||
+    location.pathname === '/admin/templates'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -516,6 +520,7 @@ const routes = [
       { path: '/admin/users', element: withAccess(<AdminUsers />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Users') },
       { path: '/admin/roles', element: withAccess(<AdminRolesPermissions />, SUPER_ADMIN, 'Manage Roles') },
       { path: '/admin/templates', element: withAccess(<AdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
+      { path: '/admin/templates/legacy', element: withAccess(<LegacyAdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
       { path: '/admin/certificates', element: withAccess(<AdminCertificates />, ADMIN_ROLES, 'Edit Tests') },
       { path: '/admin/reports', element: withAccess(<AdminReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/courses', element: withAccess(<AdminCourses />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
