@@ -39,29 +39,20 @@
   --color-success: var(--pine);
   --color-warning: var(--butter);
 
-  /* Semantic banded colours used by legacy CSS Modules. Each has a
-   * background + text pair. Matched to the DESIGN.md four-tone palette
-   * so every "info" / "success" / "warning" / "danger" block on legacy
-   * pages picks up the brand. */
+  /* Semantic banded colours used by legacy CSS Modules. */
   --color-danger-bg:         color-mix(in srgb, var(--tomato) 12%, transparent);
   --color-danger-text:       var(--bad);
   --color-danger-text-muted: color-mix(in srgb, var(--bad) 70%, var(--text));
-
   --color-success-bg:   color-mix(in srgb, var(--pine) 14%, transparent);
   --color-success-text: var(--pine);
-
   --color-warning-bg:   color-mix(in srgb, var(--butter) 40%, var(--glass-3));
   --color-warning-text: var(--on-butter);
-
   --color-info:    var(--ink);
   --color-info-bg: color-mix(in srgb, var(--ink) 8%, var(--glass-3));
   --color-info-text: var(--text);
-
   --color-cyan:    var(--pine);
   --color-cyan-bg: color-mix(in srgb, var(--pine) 12%, var(--glass-3));
-
   --color-button-text: var(--on-ink);
-
   --color-select-option-bg:   var(--glass-3);
   --color-select-option-text: var(--text);
 
