@@ -2,14 +2,39 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ebe8e1" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+
+    <!-- Fonts: Urbanist (design-system primary, DESIGN.md §4) alongside the
+         existing Inter / Space Grotesk so legacy components keep rendering
+         until each is migrated to the token stack. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400..700&family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
     />
+
+    <!-- No-flash theme script (DESIGN.md §11). Must run before first paint.
+         Reads `syraone:theme` from localStorage ('light' | 'dark' | 'system')
+         and sets <html data-theme> + the meta theme-color before React mounts. -->
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('syraone:theme') || 'system';
+          var dark =
+            stored === 'dark' ||
+            (stored === 'system' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var theme = dark ? 'dark' : 'light';
+          document.documentElement.dataset.theme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', dark ? '#111412' : '#ebe8e1');
+        } catch (e) {}
+      })();
+    </script>
+
     <title>VAR EXAM</title>
   </head>
   <body>
@@ -17,3 +42,4 @@
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
+</content>
