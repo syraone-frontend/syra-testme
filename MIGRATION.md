@@ -168,11 +168,27 @@ Still pending in later Stage-5 PRs:
 - Proctoring overlay stays functional during the migration; its UI
   swaps in last.
 
-### 🟥 Stage 6 — Reports + profile (pending)
+### 🟡 Stage 6 — Reports + charts (this PR starts the chart theme)
 
-- `Profile`, `Schedule`, reports screens → cards + charts (§9.8).
-- Replace existing `recharts` wrappers with DESIGN.md chart styling
-  (ink lines at 2.5px, tomato highlight bar, pine area at 22 % fill).
+- `design/charts/theme.js` — chart primitives / tokens:
+  - `chartColors` → ink/pine/butter/tomato/muted/faint CSS-var refs.
+  - `chartAxisTick` + `chartGridStroke` → muted token tick labels,
+    hairline dashed grid.
+  - `chartTooltipContentStyle` + `chartTooltipLabelStyle` → glass pane
+    tooltip with rounded corners + shadow.
+  - `areaGradient(tone, alpha)` → helper that returns the
+    `<linearGradient>` to drop into recharts `<defs>` (pine fill at
+    ~22% default per §9.8).
+  - `seriesPalette` → ordered colour rotation for Bar / Pie series.
+
+Still pending in later Stage-6 PRs:
+- Rewire `DashboardAnalytics` + `AdminReports` + any other recharts
+  users onto the theme (import constants + `areaGradient`, drop
+  hard-coded hex values).
+- Reports screens (`AdminReports`, `AdminPredefinedReports`,
+  `AdminFavoriteReports`, `AdminCustomReports`) → cards + charts
+  layout per §9.8.
+- Profile / Schedule final polish (basic forms already done in 5a/5b).
 
 ### 🟥 Stage 7 — Cleanup
 
