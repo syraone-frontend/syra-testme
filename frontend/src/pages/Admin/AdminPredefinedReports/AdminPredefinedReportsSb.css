@@ -1,0 +1,52 @@
+/* AdminPredefinedReports — 3 canned-report cards (Stage 4b cont). */
+
+.sb-adminpredef__alert {
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  font: 500 13px/1.3 var(--font);
+}
+.sb-adminpredef__alert--error { background: color-mix(in srgb, var(--tomato) 10%, transparent); color: var(--bad); }
+.sb-adminpredef__alert--ok    { background: color-mix(in srgb, var(--pine) 12%, transparent); color: var(--pine); }
+
+.sb-adminpredef__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--gap);
+}
+
+.sb-adminpredef__card {
+  padding: 20px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.sb-adminpredef__card--pine   { background: color-mix(in srgb, var(--pine)   12%, var(--glass-3)); }
+.sb-adminpredef__card--tomato { background: color-mix(in srgb, var(--tomato) 10%, var(--glass-3)); }
+.sb-adminpredef__card--butter { background: color-mix(in srgb, var(--butter) 30%, var(--glass-3)); }
+
+.sb-adminpredef__chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.sb-adminpredef__chip {
+  padding: 4px 10px; border-radius: 999px;
+  background: var(--glass-2); border: 1px solid var(--line);
+  font: 600 11px/1.1 var(--font); color: var(--text);
+}
+
+.sb-adminpredef__meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sb-adminpredef__meta > div { display: flex; flex-direction: column; gap: 2px; }
+.sb-adminpredef__meta-label {
+  font: 700 10.5px/1 var(--font); letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+.sb-adminpredef__cols-label {
+  margin-top: 4px;
+  font: 600 11.5px/1 var(--font); letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted);
+}
+.sb-adminpredef__cols { display: flex; flex-wrap: wrap; gap: 6px; }
+.sb-adminpredef__col {
+  padding: 4px 10px; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--line);
+  font: 500 11.5px/1.2 var(--font); color: var(--text);
+}
+
+.sb-adminpredef__actions { display: flex; justify-content: flex-end; margin-top: 6px; }

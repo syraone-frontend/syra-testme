@@ -127,9 +127,13 @@ const TrainingCourses = lazyPage(() => import('../pages/TrainingCourses/Training
 const LegacyTrainingCourses = lazyPage(() => import('../pages/TrainingCourses/TrainingCourses'), { labelKey: 'loading_training' })
 const MySurveys = lazyPage(() => import('../pages/MySurveys/MySurveysSb'), { labelKey: 'loading_surveys' })
 const LegacyMySurveys = lazyPage(() => import('../pages/MySurveys/MySurveys'), { labelKey: 'loading_surveys' })
-const AdminPredefinedReports = lazyPage(() => import('../pages/Admin/AdminPredefinedReports/AdminPredefinedReports'), { labelKey: 'loading_predefined_reports' })
+// Stage 4b cont — AdminPredefinedReportsSb: 3 canned-report cards.
+const AdminPredefinedReports = lazyPage(() => import('../pages/Admin/AdminPredefinedReports/AdminPredefinedReportsSb'), { labelKey: 'loading_predefined_reports' })
+const LegacyAdminPredefinedReports = lazyPage(() => import('../pages/Admin/AdminPredefinedReports/AdminPredefinedReports'), { labelKey: 'loading_predefined_reports' })
 const AdminFavoriteReports = lazyPage(() => import('../pages/Admin/AdminFavoriteReports/AdminFavoriteReports'), { labelKey: 'loading_favorites' })
-const AdminIntegrations = lazyPage(() => import('../pages/Admin/AdminIntegrations/AdminIntegrations'), { labelKey: 'loading_integrations' })
+// Stage 4b cont — AdminIntegrationsSb: 3 channel cards + test.
+const AdminIntegrations = lazyPage(() => import('../pages/Admin/AdminIntegrations/AdminIntegrationsSb'), { labelKey: 'loading_integrations' })
+const LegacyAdminIntegrations = lazyPage(() => import('../pages/Admin/AdminIntegrations/AdminIntegrations'), { labelKey: 'loading_integrations' })
 // Stage 4b cont — AdminMaintenanceSb: mode Segmented + banner preview.
 const AdminMaintenance = lazyPage(() => import('../pages/Admin/AdminMaintenance/AdminMaintenanceSb'), { labelKey: 'loading_maintenance' })
 const LegacyAdminMaintenance = lazyPage(() => import('../pages/Admin/AdminMaintenance/AdminMaintenance'), { labelKey: 'loading_maintenance' })
@@ -266,7 +270,9 @@ function Shell({ children }) {
     location.pathname === '/admin/settings' ||
     location.pathname === '/admin/certificates' ||
     location.pathname === '/training' ||
-    location.pathname === '/surveys'
+    location.pathname === '/surveys' ||
+    location.pathname === '/admin/predefined-reports' ||
+    location.pathname === '/admin/integrations'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -558,9 +564,11 @@ const routes = [
       { path: '/admin/settings/legacy', element: withAccess(<LegacyAdminSettings />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/surveys', element: withAccess(<AdminSurveys />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
       { path: '/admin/predefined-reports', element: withAccess(<AdminPredefinedReports />, ADMIN_ROLES, 'Generate Reports') },
+      { path: '/admin/predefined-reports/legacy', element: withAccess(<LegacyAdminPredefinedReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/favorite-reports', element: withAccess(<AdminFavoriteReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/report-builder', element: withAccess(<AdminCustomReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/integrations', element: withAccess(<AdminIntegrations />, ADMIN_ROLES, 'System Settings') },
+      { path: '/admin/integrations/legacy', element: withAccess(<LegacyAdminIntegrations />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/maintenance', element: withAccess(<AdminMaintenance />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/maintenance/legacy', element: withAccess(<LegacyAdminMaintenance />, ADMIN_ROLES, 'System Settings') },
       { path: '/admin/subscribers', element: withAccess(<AdminSubscribers />, ADMIN_ROLES, 'System Settings') },
