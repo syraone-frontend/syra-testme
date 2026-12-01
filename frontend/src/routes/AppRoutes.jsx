@@ -109,7 +109,9 @@ const AdminUsers = lazyPage(() => import('../pages/Admin/AdminUsers/AdminUsers')
 // ownership filter. Legacy at /admin/templates/legacy.
 const AdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplates/AdminTemplatesSb'), { labelKey: 'loading_templates' })
 const LegacyAdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplates/AdminTemplates'), { labelKey: 'loading_templates' })
-const AdminCertificates = lazyPage(() => import('../pages/Admin/AdminCertificates/AdminCertificates'), { labelKey: 'loading_certificates' })
+// Stage 4b cont — AdminCertificatesSb: per-test editor Cards.
+const AdminCertificates = lazyPage(() => import('../pages/Admin/AdminCertificates/AdminCertificatesSb'), { labelKey: 'loading_certificates' })
+const LegacyAdminCertificates = lazyPage(() => import('../pages/Admin/AdminCertificates/AdminCertificates'), { labelKey: 'loading_certificates' })
 const AdminReports = lazyPage(() => import('../pages/Admin/AdminReports/AdminReports'), { labelKey: 'loading_reports' })
 const AdminCourses = lazyPage(() => import('../pages/Admin/AdminCourses/AdminCourses'), { labelKey: 'loading_courses' })
 const AdminUserGroups = lazyPage(() => import('../pages/Admin/AdminUserGroups/AdminUserGroups'), { labelKey: 'loading_groups' })
@@ -120,8 +122,11 @@ const AdminSurveys = lazyPage(() => import('../pages/Admin/AdminSurveys/AdminSur
 const AdminAttemptVideos = lazyPage(() => import('../pages/Admin/AdminAttemptVideos/AdminAttemptVideos'), { labelKey: 'loading_recordings' })
 const AdminManageTestPage = lazyPage(() => import('../pages/Admin/AdminManageTestPage/AdminManageTestPage'), { labelKey: 'loading_manage_test' })
 const QuestionPoolDetail = lazyPage(() => import('../pages/Admin/QuestionPoolDetail/QuestionPoolDetail'), { labelKey: 'loading_pool_details' })
-const TrainingCourses = lazyPage(() => import('../pages/TrainingCourses/TrainingCourses'), { labelKey: 'loading_training' })
-const MySurveys = lazyPage(() => import('../pages/MySurveys/MySurveys'), { labelKey: 'loading_surveys' })
+// Stage 4b cont — learner-facing surfaces on new shell.
+const TrainingCourses = lazyPage(() => import('../pages/TrainingCourses/TrainingCoursesSb'), { labelKey: 'loading_training' })
+const LegacyTrainingCourses = lazyPage(() => import('../pages/TrainingCourses/TrainingCourses'), { labelKey: 'loading_training' })
+const MySurveys = lazyPage(() => import('../pages/MySurveys/MySurveysSb'), { labelKey: 'loading_surveys' })
+const LegacyMySurveys = lazyPage(() => import('../pages/MySurveys/MySurveys'), { labelKey: 'loading_surveys' })
 const AdminPredefinedReports = lazyPage(() => import('../pages/Admin/AdminPredefinedReports/AdminPredefinedReports'), { labelKey: 'loading_predefined_reports' })
 const AdminFavoriteReports = lazyPage(() => import('../pages/Admin/AdminFavoriteReports/AdminFavoriteReports'), { labelKey: 'loading_favorites' })
 const AdminIntegrations = lazyPage(() => import('../pages/Admin/AdminIntegrations/AdminIntegrations'), { labelKey: 'loading_integrations' })
@@ -258,7 +263,10 @@ function Shell({ children }) {
     location.pathname === '/admin/audit-log' ||
     location.pathname === '/admin/subscribers' ||
     location.pathname === '/admin/maintenance' ||
-    location.pathname === '/admin/settings'
+    location.pathname === '/admin/settings' ||
+    location.pathname === '/admin/certificates' ||
+    location.pathname === '/training' ||
+    location.pathname === '/surveys'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -499,7 +507,9 @@ const routes = [
       { path: '/tests/legacy', element: withAccess(<LegacyExams />, undefined, 'Take Tests') },
       { path: '/tests/:testId', element: <ExamInstructions /> },
       { path: '/training', element: withAccess(<TrainingCourses />, LEARNER_ROLES) },
+      { path: '/training/legacy', element: withAccess(<LegacyTrainingCourses />, LEARNER_ROLES) },
       { path: '/surveys', element: withAccess(<MySurveys />, LEARNER_ROLES) },
+      { path: '/surveys/legacy', element: withAccess(<LegacyMySurveys />, LEARNER_ROLES) },
       { path: '/tests/:testId/system-check', element: <SystemCheckPage /> },
       { path: '/tests/:testId/verify-identity', element: <VerifyIdentityPage /> },
       { path: '/tests/:testId/rules', element: <RulesPage /> },
@@ -540,6 +550,7 @@ const routes = [
       { path: '/admin/templates', element: withAccess(<AdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
       { path: '/admin/templates/legacy', element: withAccess(<LegacyAdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
       { path: '/admin/certificates', element: withAccess(<AdminCertificates />, ADMIN_ROLES, 'Edit Tests') },
+      { path: '/admin/certificates/legacy', element: withAccess(<LegacyAdminCertificates />, ADMIN_ROLES, 'Edit Tests') },
       { path: '/admin/reports', element: withAccess(<AdminReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/courses', element: withAccess(<AdminCourses />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
       { path: '/admin/user-groups', element: withAccess(<AdminUserGroups />, ADMIN_ROLES, 'Manage Users') },
