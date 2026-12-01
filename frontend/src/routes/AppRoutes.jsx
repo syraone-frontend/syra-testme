@@ -31,9 +31,19 @@ function lazyPage(importer, options = {}) {
   return LazyPage
 }
 
-const Login = lazyPage(() => import('../pages/Login/Login'), { fullPage: true, labelKey: 'loading_sign_in' })
+// Stage 1 of the DESIGN.md rewrite: /login renders the SyraOne-branded
+// LoginSb component (bare mesh + glass card). The legacy Login screen is
+// still imported below as `LegacyLogin` for /login/legacy so that the
+// admin-setup bootstrap flow (first-run) and dev-user shortcuts stay
+// accessible while subsequent stages migrate them to the design system.
+const Login = lazyPage(() => import('../pages/Login/LoginSb'), { fullPage: true, labelKey: 'loading_sign_in' })
+const LegacyLogin = lazyPage(() => import('../pages/Login/Login'), { fullPage: true, labelKey: 'loading_sign_in' })
 const Landing = lazyPage(() => import('../pages/Landing/Landing'), { fullPage: true, labelKey: 'loading' })
-const Home = lazyPage(() => import('../pages/Home/Home'), { labelKey: 'loading_dashboard' })
+// Stage 3 of the DESIGN.md rewrite: the learner home is HomeSb (dock + topbar
+// + bento grid). The legacy Home component is kept reachable at /home/legacy
+// while subsequent stages migrate the remaining dashboard surfaces.
+const Home = lazyPage(() => import('../pages/Home/HomeSb'), { labelKey: 'loading_dashboard' })
+const LegacyHome = lazyPage(() => import('../pages/Home/Home'), { labelKey: 'loading_dashboard' })
 const Exams = lazyPage(() => import('../pages/Exams/Exams'), { labelKey: 'loading_tests' })
 const ExamInstructions = lazyPage(() => import('../pages/ExamInstructions/ExamInstructions'), { labelKey: 'loading_instructions' })
 const ForgotPassword = lazyPage(() => import('../pages/Auth/ForgotPassword'), { fullPage: true, labelKey: 'loading_recovery' })
@@ -182,7 +192,11 @@ function Shell({ children }) {
     .some((prefix) => location.pathname.startsWith(prefix))
   const isTestJourneyMode = /^\/tests\/[^/]+(\/(system-check|verify-identity|rules))?$/.test(location.pathname)
   const isVideoReviewMode = /^\/admin\/(videos|attempts\/[^/]+\/videos)/.test(location.pathname)
-  const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode
+  // Routes that render the DESIGN.md shell (AppShell + Dock + TopBar) handle
+  // their own chrome, so the legacy Navbar + Sidebar must be hidden. Each
+  // Stage of the design migration adds entries here as it converts pages.
+  const isDesignMode = location.pathname === '/'
+  const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
       try {
@@ -382,6 +396,9 @@ function HomeRoute() {
 const routes = [
   { path: '/welcome', element: <ErrorBoundary><Landing /></ErrorBoundary> },
   { path: '/login', element: <ErrorBoundary><Login /></ErrorBoundary> },
+  // Legacy login (admin-setup bootstrap + dev-user shortcuts). Will be
+  // retired when subsequent DESIGN.md stages migrate those flows.
+  { path: '/login/legacy', element: <ErrorBoundary><LegacyLogin /></ErrorBoundary> },
   { path: '/signup', element: <ErrorBoundary><SignUp /></ErrorBoundary> },
   { path: '/forgot-password', element: <ErrorBoundary><ForgotPassword /></ErrorBoundary> },
   { path: '/reset-password', element: <ErrorBoundary><ResetPassword /></ErrorBoundary> },
@@ -410,6 +427,7 @@ const routes = [
       { path: '/access-denied', element: <AccessDenied /> },
 
       { path: '/', element: withAccess(<HomeRoute />, undefined, 'View Dashboard') },
+      { path: '/home/legacy', element: withAccess(<LegacyHome />, undefined, 'View Dashboard') },
       { path: '/tests', element: withAccess(<Exams />, undefined, 'Take Tests') },
       { path: '/tests/:testId', element: <ExamInstructions /> },
       { path: '/training', element: withAccess(<TrainingCourses />, LEARNER_ROLES) },

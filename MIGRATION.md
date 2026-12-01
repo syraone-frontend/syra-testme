@@ -1,0 +1,121 @@
+# varexam Design-System Migration
+
+Tracking progress on the DESIGN.md rewrite of the varexam frontend. Each
+stage lands as its own PR; this file is the running index so anyone
+picking up a stage can see what's done, what's next, and what the
+contracts between stages are.
+
+## Stages
+
+### ✅ Stage 0 — Foundations ([#1](https://github.com/syraone-frontend/syra-testme/pull/1), merged / live)
+
+- `DESIGN.md` at repo root.
+- CSS tokens (§3) at `frontend/src/styles/tokens.css`.
+- Body reset + focus ring + skip-link at `frontend/src/styles/base.css`.
+- Mesh background component at `frontend/src/components/Mesh.jsx`.
+- Theme hook at `frontend/src/hooks/useTheme.js` + no-flash inline script
+  in `index.html`.
+- Design overlay (`styles/design-overlay.css`) that remaps the legacy
+  SCSS variables onto the token palette so the current UI already looks
+  closer to DESIGN.md without rewriting any component.
+
+### 🟡 Stage 1 — Shell + primitives + Login (this PR)
+
+Design-system primitives, the AppShell wrapper, and the first fully
+rewritten page.
+
+- `frontend/src/design/motion.js` — motion vocabulary (`landCards`,
+  `fileIn`, `riseTitle`, `pop`, `bump`, `squish`) backed by framer-motion
+  variants and `dur()` for reduced-motion.
+- `frontend/src/design/components/`
+  - `Button` (ink / ghost / danger · md / sm)
+  - `IconButton` (ghost / glass · sm / md / lg, aria-pressed toggle)
+  - `Card` + `Card.Head` (glass pane with lit rim)
+  - `PillInput` (label + 42px pill + hint + error role="alert")
+- `frontend/src/design/shell/`
+  - `AppShell` (mesh + max-width + dock-aware padding; `bare` mode for
+    auth screens).
+  - `Brand` (ink square + lowercase wordmark).
+- `frontend/src/pages/Login/LoginSb.jsx` — new SyraOne-branded login.
+  Bare centred glass card on the mesh. Reuses existing auth logic
+  (`useAuth`, `loginApi`, `resolvePostLoginPath`, `useCooldown`).
+- `/login` now renders `LoginSb`. The legacy Login screen is still
+  reachable at `/login/legacy` so the admin-setup bootstrap flow and
+  dev-user shortcuts keep working until Stage 2 migrates them.
+
+### 🟥 Stage 2 — Auth suite (pending)
+
+- `SignUp` — centred glass card, pattern from `LoginSb`.
+- `ForgotPassword` + `ResetPassword` — same.
+- Admin-setup bootstrap (currently on legacy `/login`) folded into its
+  own `/setup` screen using the new primitives.
+- Retire `/login/legacy`.
+
+### 🟡 Stage 3 — App shell screens (this PR)
+
+- `frontend/src/design/shell/`
+  - `Dock` — left-floating 60 px column, 44 px round buttons with tooltip
+    labels, hair separator + theme toggle at the bottom (phones drop it
+    to a floating bottom pill).
+  - `TopBar` — brand on the left, centred travelling tab pill in the
+    middle (indicator slides via `useLayoutEffect` measurement), icon
+    tools on the right.
+  - `PageHead` — optional back button + eyebrow + big title + up to
+    three inline stat chips + actions slot.
+- `Button` now accepts `as={Link}` (polymorphic `as` prop) so the same
+  pill ink/ghost styling can wrap a router Link.
+- `frontend/src/pages/Home/HomeSb.jsx` — new SyraOne-branded learner
+  home. Reuses `GET /dashboard/` + `listAttempts()`, renders a
+  12-column bento grid (7+5 / 7+5) with a hero metrics tile, an
+  "Up next" schedule tile, a recent-attempts tile, and a quick-links
+  tile. The legacy `Home` stays reachable at `/home/legacy`.
+- `Landing` stays as the marketing iframe (`/public/landing/`); it is
+  a standalone Three.js experience and is intentionally not folded
+  into the app shell.
+- `routes/AppRoutes.jsx` detects design-mode paths (currently just `/`)
+  and hides the legacy `Navbar` + `Sidebar` so HomeSb owns its chrome.
+  Each later stage will add its paths to the same check.
+
+### 🟥 Stage 4 — Exam-management screens (pending)
+
+- `Exams` list → solid tiles grid (DESIGN.md §9.4, each tile is a test
+  with its status colour).
+- `AdminNewTestWizard` → cards + `PillInput` + `Segmented` control
+  (new primitive needed).
+- `AdminManageTestPage`, `QuestionPoolDetail` → tables per §9.7.
+
+### 🟥 Stage 5 — Attempt / proctoring / results (pending)
+
+- `ExamInstructions`, `SystemCheckPage`, `VerifyIdentityPage`, `RulesPage`,
+  `Proctoring`, `Attempts`, `AttemptResult`.
+- Proctoring overlay stays functional during the migration; its UI
+  swaps in last.
+
+### 🟥 Stage 6 — Reports + profile (pending)
+
+- `Profile`, `Schedule`, reports screens → cards + charts (§9.8).
+- Replace existing `recharts` wrappers with DESIGN.md chart styling
+  (ink lines at 2.5px, tomato highlight bar, pine area at 22 % fill).
+
+### 🟥 Stage 7 — Cleanup
+
+- Remove the design overlay (`styles/design-overlay.css`) once no
+  legacy component depends on the mapped variables.
+- Remove the legacy `Login`, `Navbar`, `Sidebar` components.
+- Remove the legacy SCSS variables from `styles.scss`.
+
+## Contracts between stages
+
+1. **Tokens are the only source of colour / radius / shadow**. Components
+   never reference raw hex or raw rgba values. If something isn't
+   expressible with a token, add a token before writing the component.
+2. **Framer-motion stays**. DESIGN.md §10 is written in GSAP vocab but the
+   repo already uses framer-motion; `motion.js` ports the vocabulary as
+   framer-motion variants.
+3. **Each stage keeps the site shippable**. Legacy and new components
+   coexist (`Login` vs `LoginSb`) — no stage commits a broken build.
+4. **Branding strings live in `src/config/brand.js`**. Product name is
+   lowercase in wordmarks (`varexam`) and as-is elsewhere.
+5. **Routes stay stable**. `/login`, `/signup`, `/forgot-password` are
+   public URLs — subsequent stages change their renderers, not their
+   paths. Legacy aliases (`/login/legacy`) disappear in Stage 7.
