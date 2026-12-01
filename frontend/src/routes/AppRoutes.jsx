@@ -44,26 +44,57 @@ const Landing = lazyPage(() => import('../pages/Landing/Landing'), { fullPage: t
 // while subsequent stages migrate the remaining dashboard surfaces.
 const Home = lazyPage(() => import('../pages/Home/HomeSb'), { labelKey: 'loading_dashboard' })
 const LegacyHome = lazyPage(() => import('../pages/Home/Home'), { labelKey: 'loading_dashboard' })
-const Exams = lazyPage(() => import('../pages/Exams/Exams'), { labelKey: 'loading_tests' })
-const ExamInstructions = lazyPage(() => import('../pages/ExamInstructions/ExamInstructions'), { labelKey: 'loading_instructions' })
-const ForgotPassword = lazyPage(() => import('../pages/Auth/ForgotPassword'), { fullPage: true, labelKey: 'loading_recovery' })
-const ResetPassword = lazyPage(() => import('../pages/Auth/ResetPassword'), { fullPage: true, labelKey: 'loading_reset_form' })
-const ChangePassword = lazyPage(() => import('../pages/Auth/ChangePassword'), { labelKey: 'loading_password_settings' })
-const SignUp = lazyPage(() => import('../pages/Auth/SignUp'), { fullPage: true, labelKey: 'loading_signup' })
+// Stage 4 of the DESIGN.md rewrite: /tests now renders the ExamsSb
+// solid-tile grid. Legacy Exams stays reachable at /tests/legacy while
+// later stages migrate the attempt / proctoring surfaces.
+const Exams = lazyPage(() => import('../pages/Exams/ExamsSb'), { labelKey: 'loading_tests' })
+const LegacyExams = lazyPage(() => import('../pages/Exams/Exams'), { labelKey: 'loading_tests' })
+// Stage 5b of the DESIGN.md rewrite: ExamInstructions + Profile use the
+// new shell. Legacy Profile stays at /profile/legacy; ExamInstructions is
+// the gateway to the proctoring journey so only the new version is routed.
+const ExamInstructions = lazyPage(() => import('../pages/ExamInstructions/ExamInstructionsSb'), { labelKey: 'loading_instructions' })
+// Stage 2 of the DESIGN.md rewrite: the auth suite is on the new shell.
+// Legacy pages stay reachable at /*/legacy while the admin-setup
+// bootstrap flow remains on /login/legacy.
+const ForgotPassword = lazyPage(() => import('../pages/Auth/ForgotPasswordSb'), { fullPage: true, labelKey: 'loading_recovery' })
+const LegacyForgotPassword = lazyPage(() => import('../pages/Auth/ForgotPassword'), { fullPage: true, labelKey: 'loading_recovery' })
+const ResetPassword = lazyPage(() => import('../pages/Auth/ResetPasswordSb'), { fullPage: true, labelKey: 'loading_reset_form' })
+const LegacyResetPassword = lazyPage(() => import('../pages/Auth/ResetPassword'), { fullPage: true, labelKey: 'loading_reset_form' })
+const ChangePassword = lazyPage(() => import('../pages/Auth/ChangePasswordSb'), { labelKey: 'loading_password_settings' })
+const LegacyChangePassword = lazyPage(() => import('../pages/Auth/ChangePassword'), { labelKey: 'loading_password_settings' })
+const SignUp = lazyPage(() => import('../pages/Auth/SignUpSb'), { fullPage: true, labelKey: 'loading_signup' })
+const LegacySignUp = lazyPage(() => import('../pages/Auth/SignUp'), { fullPage: true, labelKey: 'loading_signup' })
 const SystemCheckPage = lazyPage(() => import('../pages/SystemCheckPage/SystemCheckPage'), { labelKey: 'loading_system_check' })
 const VerifyIdentityPage = lazyPage(() => import('../pages/VerifyIdentityPage/VerifyIdentityPage'), { labelKey: 'loading_identity_check' })
-const RulesPage = lazyPage(() => import('../pages/RulesPage/RulesPage'), { labelKey: 'loading_rules' })
+const RulesPage = lazyPage(() => import('../pages/RulesPage/RulesPageSb'), { labelKey: 'loading_rules' })
 const Proctoring = lazyPage(() => import('../pages/Proctoring/Proctoring'), { labelKey: 'loading_test_session' })
-const Attempts = lazyPage(() => import('../pages/Attempts/Attempts'), { labelKey: 'loading_attempts' })
+// Stage 5a of the DESIGN.md rewrite: Attempts + Schedule use the new
+// Dock + TopBar + Table/Segmented primitives. Legacy stays reachable
+// at /attempts/legacy + /schedule/legacy.
+const Attempts = lazyPage(() => import('../pages/Attempts/AttemptsSb'), { labelKey: 'loading_attempts' })
+const LegacyAttempts = lazyPage(() => import('../pages/Attempts/Attempts'), { labelKey: 'loading_attempts' })
 const AttemptResult = lazyPage(() => import('../pages/AttemptResult/AttemptResult'), { labelKey: 'loading_results' })
-const Schedule = lazyPage(() => import('../pages/Schedule/Schedule'), { labelKey: 'loading_schedule' })
-const Profile = lazyPage(() => import('../pages/Profile/Profile'), { labelKey: 'loading_profile' })
-const NotFound = lazyPage(() => import('../pages/NotFound/NotFound'), { fullPage: true, labelKey: 'loading_page' })
-const AccessDenied = lazyPage(() => import('../pages/AccessDenied/AccessDenied'), { labelKey: 'loading_checking_access' })
-const AdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboard/AdminDashboard'), { labelKey: 'loading_admin_dashboard' })
-const AdminExams = lazyPage(() => import('../pages/Admin/AdminExams/AdminExams'), { labelKey: 'loading_tests' })
+const Schedule = lazyPage(() => import('../pages/Schedule/ScheduleSb'), { labelKey: 'loading_schedule' })
+const LegacySchedule = lazyPage(() => import('../pages/Schedule/Schedule'), { labelKey: 'loading_schedule' })
+const Profile = lazyPage(() => import('../pages/Profile/ProfileSb'), { labelKey: 'loading_profile' })
+const LegacyProfile = lazyPage(() => import('../pages/Profile/Profile'), { labelKey: 'loading_profile' })
+const NotFound = lazyPage(() => import('../pages/NotFound/NotFoundSb'), { fullPage: true, labelKey: 'loading_page' })
+const AccessDenied = lazyPage(() => import('../pages/AccessDenied/AccessDeniedSb'), { labelKey: 'loading_checking_access' })
+// Stage 4b: AdminDashboardSb is the first admin page on the new shell.
+// Reuses DashboardAnalytics + DashboardOperations unchanged — charts
+// get their final pass in Stage 6. Legacy at /admin/dashboard/legacy.
+const AdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboard/AdminDashboardSb'), { labelKey: 'loading_admin_dashboard' })
+const LegacyAdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboard/AdminDashboard'), { labelKey: 'loading_admin_dashboard' })
+// Stage 4b cont — AdminExamsSb: Table + Segmented filter, keeps full
+// admin actions (publish / archive / unarchive). Column toggles +
+// per-type filter deferred to a follow-up PR (needs a Popover primitive).
+const AdminExams = lazyPage(() => import('../pages/Admin/AdminExams/AdminExamsSb'), { labelKey: 'loading_tests' })
+const LegacyAdminExams = lazyPage(() => import('../pages/Admin/AdminExams/AdminExams'), { labelKey: 'loading_tests' })
 const AdminNewTestWizard = lazyPage(() => import('../pages/Admin/AdminNewTestWizard/AdminNewTestWizard'), { labelKey: 'loading_test_editor' })
-const AdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategories'), { labelKey: 'loading_categories' })
+// Stage 4b cont — AdminCategoriesSb: Table + Segmented filter + Modal
+// create/edit. Legacy at /admin/categories/legacy.
+const AdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategoriesSb'), { labelKey: 'loading_categories' })
+const LegacyAdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategories'), { labelKey: 'loading_categories' })
 const AdminGradingScales = lazyPage(() => import('../pages/Admin/AdminGradingScales/AdminGradingScales'), { labelKey: 'loading_grading_scales' })
 const AdminQuestionPools = lazyPage(() => import('../pages/Admin/AdminQuestionPools/AdminQuestionPools'), { labelKey: 'loading_question_pools' })
 const AdminTestingSessions = lazyPage(() => import('../pages/Admin/AdminTestingSessions/AdminTestingSessions'), { labelKey: 'loading_sessions' })
@@ -71,7 +102,10 @@ const AdminCandidates = lazyPage(() => import('../pages/Admin/AdminCandidates/Ad
 const AdminAttemptAnalysis = lazyPage(() => import('../pages/Admin/AdminAttemptAnalysis/AdminAttemptAnalysis'), { labelKey: 'loading_attempt_analysis' })
 const AdminRolesPermissions = lazyPage(() => import('../pages/Admin/AdminRolesPermissions/AdminRolesPermissions'), { labelKey: 'loading_role_permissions' })
 const AdminUsers = lazyPage(() => import('../pages/Admin/AdminUsers/AdminUsers'), { labelKey: 'loading_users' })
-const AdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplates/AdminTemplates'), { labelKey: 'loading_templates' })
+// Stage 4b cont — AdminTemplatesSb: list + Modal with JSON editor,
+// ownership filter. Legacy at /admin/templates/legacy.
+const AdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplates/AdminTemplatesSb'), { labelKey: 'loading_templates' })
+const LegacyAdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplates/AdminTemplates'), { labelKey: 'loading_templates' })
 const AdminCertificates = lazyPage(() => import('../pages/Admin/AdminCertificates/AdminCertificates'), { labelKey: 'loading_certificates' })
 const AdminReports = lazyPage(() => import('../pages/Admin/AdminReports/AdminReports'), { labelKey: 'loading_reports' })
 const AdminCourses = lazyPage(() => import('../pages/Admin/AdminCourses/AdminCourses'), { labelKey: 'loading_courses' })
@@ -195,7 +229,19 @@ function Shell({ children }) {
   // Routes that render the DESIGN.md shell (AppShell + Dock + TopBar) handle
   // their own chrome, so the legacy Navbar + Sidebar must be hidden. Each
   // Stage of the design migration adds entries here as it converts pages.
-  const isDesignMode = location.pathname === '/'
+  const isDesignMode =
+    location.pathname === '/' ||
+    location.pathname === '/tests' ||
+    location.pathname === '/attempts' ||
+    location.pathname === '/schedule' ||
+    location.pathname === '/profile' ||
+    location.pathname === '/access-denied' ||
+    location.pathname === '/change-password' ||
+    location.pathname === '/admin' ||
+    location.pathname === '/admin/dashboard' ||
+    location.pathname === '/admin/tests' ||
+    location.pathname === '/admin/categories' ||
+    location.pathname === '/admin/templates'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -400,8 +446,11 @@ const routes = [
   // retired when subsequent DESIGN.md stages migrate those flows.
   { path: '/login/legacy', element: <ErrorBoundary><LegacyLogin /></ErrorBoundary> },
   { path: '/signup', element: <ErrorBoundary><SignUp /></ErrorBoundary> },
+  { path: '/signup/legacy', element: <ErrorBoundary><LegacySignUp /></ErrorBoundary> },
   { path: '/forgot-password', element: <ErrorBoundary><ForgotPassword /></ErrorBoundary> },
+  { path: '/forgot-password/legacy', element: <ErrorBoundary><LegacyForgotPassword /></ErrorBoundary> },
   { path: '/reset-password', element: <ErrorBoundary><ResetPassword /></ErrorBoundary> },
+  { path: '/reset-password/legacy', element: <ErrorBoundary><LegacyResetPassword /></ErrorBoundary> },
   { path: '/maintenance', element: <ErrorBoundary><Maintenance /></ErrorBoundary> },
   { path: '/exams', element: <LegacyLearnerTestsRedirect /> },
   { path: '/exams/:examId', element: <LegacyLearnerTestDetailRedirect /> },
@@ -424,11 +473,13 @@ const routes = [
     element: <AuthenticatedLayout />,
     children: [
       { path: '/change-password', element: <ChangePassword /> },
+      { path: '/change-password/legacy', element: <LegacyChangePassword /> },
       { path: '/access-denied', element: <AccessDenied /> },
 
       { path: '/', element: withAccess(<HomeRoute />, undefined, 'View Dashboard') },
       { path: '/home/legacy', element: withAccess(<LegacyHome />, undefined, 'View Dashboard') },
       { path: '/tests', element: withAccess(<Exams />, undefined, 'Take Tests') },
+      { path: '/tests/legacy', element: withAccess(<LegacyExams />, undefined, 'Take Tests') },
       { path: '/tests/:testId', element: <ExamInstructions /> },
       { path: '/training', element: withAccess(<TrainingCourses />, LEARNER_ROLES) },
       { path: '/surveys', element: withAccess(<MySurveys />, LEARNER_ROLES) },
@@ -437,14 +488,19 @@ const routes = [
       { path: '/tests/:testId/rules', element: <RulesPage /> },
       { path: '/attempts/:attemptId/take', element: <Proctoring /> },
       { path: '/attempts', element: withAccess(<Attempts />, undefined, 'View Own Attempts') },
+      { path: '/attempts/legacy', element: withAccess(<LegacyAttempts />, undefined, 'View Own Attempts') },
       { path: '/attempts/:id', element: <AttemptResult /> },
       { path: '/attempt-result/:id', element: <AttemptResult /> },
       { path: '/schedule', element: withAccess(<Schedule />, undefined, 'View Own Schedule') },
+      { path: '/schedule/legacy', element: withAccess(<LegacySchedule />, undefined, 'View Own Schedule') },
       { path: '/profile', element: <Profile /> },
+      { path: '/profile/legacy', element: <LegacyProfile /> },
 
       { path: '/admin', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
       { path: '/admin/dashboard', element: withAccess(<AdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
+      { path: '/admin/dashboard/legacy', element: withAccess(<LegacyAdminDashboard />, ADMIN_ROLES, 'View Dashboard') },
       { path: '/admin/tests', element: withAccess(<AdminExams />, ADMIN_ROLES, 'Edit Tests') },
+      { path: '/admin/tests/legacy', element: withAccess(<LegacyAdminExams />, ADMIN_ROLES, 'Edit Tests') },
       { path: '/admin/tests/:id', element: <LegacyTestDetailRedirect /> },
       { path: '/admin/tests/:id/manage', element: withAccess(<AdminManageTestPage />, ADMIN_ROLES, 'Edit Tests') },
       { path: '/admin/tests/new', element: withAccess(<AdminNewTestWizard />, ADMIN_ROLES, 'Create Tests') },
@@ -453,6 +509,7 @@ const routes = [
       { path: '/admin/videos/:attemptId', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
       { path: '/admin/videos', element: withAccess(<AdminAttemptVideos />, ANALYSIS_ROLES, 'View Attempt Analysis') },
       { path: '/admin/categories', element: withAccess(<AdminCategories />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Categories') },
+      { path: '/admin/categories/legacy', element: withAccess(<LegacyAdminCategories />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Categories') },
       { path: '/admin/grading-scales', element: withAccess(<AdminGradingScales />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Grading Scales') },
       { path: '/admin/question-pools', element: withAccess(<AdminQuestionPools />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
       { path: '/admin/question-pools/:id', element: withAccess(<QuestionPoolDetail />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Question Pools') },
@@ -463,6 +520,7 @@ const routes = [
       { path: '/admin/users', element: withAccess(<AdminUsers />, ADMIN_OR_INSTRUCTOR_ROLES, 'Manage Users') },
       { path: '/admin/roles', element: withAccess(<AdminRolesPermissions />, SUPER_ADMIN, 'Manage Roles') },
       { path: '/admin/templates', element: withAccess(<AdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
+      { path: '/admin/templates/legacy', element: withAccess(<LegacyAdminTemplates />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
       { path: '/admin/certificates', element: withAccess(<AdminCertificates />, ADMIN_ROLES, 'Edit Tests') },
       { path: '/admin/reports', element: withAccess(<AdminReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/courses', element: withAccess(<AdminCourses />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },

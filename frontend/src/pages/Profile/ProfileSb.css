@@ -1,0 +1,118 @@
+/* Profile — identity Card + password Card side by side (DESIGN.md §7). */
+
+.sb-profile__grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: var(--gap);
+}
+
+.sb-profile__identity,
+.sb-profile__password {
+  padding: 22px;
+}
+
+.sb-profile__identity-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.sb-profile__avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: 700 18px/1 var(--font);
+  letter-spacing: 0.02em;
+}
+
+.sb-profile__identity-head > div:not(.sb-profile__avatar) {
+  flex: 1;
+  min-width: 0;
+}
+
+.sb-profile__name {
+  margin: 0;
+  font: 700 16px/1.2 var(--font);
+  color: var(--text);
+  letter-spacing: -0.015em;
+}
+.sb-profile__email {
+  margin: 2px 0 0 0;
+  color: var(--muted);
+  font: 500 13px/1 var(--font);
+}
+
+.sb-profile__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.sb-profile__facts > div {
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--glass-2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sb-profile__facts dt {
+  margin: 0;
+  font: 700 10.5px/1 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sb-profile__facts dd {
+  margin: 0;
+  font: 700 14px/1.1 var(--font);
+  color: var(--text);
+}
+
+.sb-profile__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sb-profile__actions {
+  display: inline-flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sb-profile__ok {
+  margin: 10px 0 0 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--pine) 14%, transparent);
+  color: var(--pine);
+  font: 500 13px/1.3 var(--font);
+}
+.sb-profile__bad {
+  margin: 10px 0 0 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tomato) 10%, transparent);
+  color: var(--bad);
+  font: 500 13px/1.3 var(--font);
+}
+
+.sb-profile__fallback {
+  padding: 22px;
+  text-align: center;
+  color: var(--muted);
+  font: 500 13px/1.3 var(--font);
+}
+
+@media (max-width: 900px) {
+  .sb-profile__grid {
+    grid-template-columns: 1fr;
+  }
+}

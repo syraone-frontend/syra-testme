@@ -1,0 +1,145 @@
+/* Shared styles for the DESIGN.md Stage 2 auth pages. Bare centred layout. */
+
+.sb-auth {
+  width: 100%;
+  max-width: 440px;
+}
+
+.sb-auth--wide {
+  max-width: 640px;
+}
+
+.sb-auth__card {
+  padding: 28px;
+  background: var(--glass-3);
+  box-shadow: var(--shadow-pop);
+}
+
+.sb-auth__brand {
+  margin-bottom: 18px;
+}
+
+.sb-auth__head {
+  margin-bottom: 18px;
+}
+
+.sb-auth__title {
+  margin: 0 0 4px 0;
+  font: 600 clamp(22px, 2.4vw, 28px) / 1.08 var(--font);
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.sb-auth__subtitle {
+  margin: 0;
+  font: 500 13.5px/1.4 var(--font);
+  color: var(--muted);
+}
+
+.sb-auth__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sb-auth__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.sb-auth__chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 14px 0;
+}
+
+.sb-auth__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--glass-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font: 600 11px/1.1 var(--font);
+  letter-spacing: 0.02em;
+}
+
+.sb-auth__hero-note {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--glass-2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font: 500 12.5px/1.4 var(--font);
+  margin-bottom: 14px;
+}
+
+.sb-auth__helper {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--glass-2);
+  border: 1px solid var(--line);
+  margin-top: 4px;
+}
+.sb-auth__helper-title {
+  font: 700 11.5px/1 var(--font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.sb-auth__helper-text {
+  font: 500 12.5px/1.4 var(--font);
+  color: var(--text);
+}
+
+.sb-auth__info {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--pine) 10%, transparent);
+  color: var(--pine);
+  font: 500 12.5px/1.4 var(--font);
+}
+
+.sb-auth__error {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tomato) 10%, transparent);
+  color: var(--bad);
+  font: 500 12.5px/1.4 var(--font);
+}
+
+.sb-auth__submit {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.sb-auth__links {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--muted);
+  font: 500 13px/1 var(--font);
+}
+
+.sb-auth__link {
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+}
+.sb-auth__link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+  .sb-auth__card {
+    padding: 22px;
+  }
+  .sb-auth__grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -46,8 +46,8 @@ export default function DashboardAnalytics({
               <AreaChart data={trendData} margin={{ top: 12, right: 8, left: -12, bottom: 0 }}>
                 <defs>
                   <linearGradient id="attemptTrendFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#0891b2" stopOpacity={0.32} />
-                    <stop offset="95%" stopColor="#0891b2" stopOpacity={0.04} />
+                    <stop offset="5%" stopColor="var(--ink)" stopOpacity={0.32} />
+                    <stop offset="95%" stopColor="var(--ink)" stopOpacity={0.04} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="rgba(148, 163, 184, 0.18)" strokeDasharray="3 3" vertical={false} />
@@ -58,7 +58,7 @@ export default function DashboardAnalytics({
                   type="monotone"
                   dataKey="value"
                   name={t('admin_dash_analytics_attempts')}
-                  stroke="#0891b2"
+                  stroke="var(--ink)"
                   strokeWidth={3}
                   fill="url(#attemptTrendFill)"
                 />
