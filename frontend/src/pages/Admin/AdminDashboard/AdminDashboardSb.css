@@ -1,0 +1,211 @@
+/* Admin Dashboard — hero + attention strip + KPI grid (DESIGN.md Stage 4b). */
+
+.sb-admin-dash__alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  font: 500 13px/1.3 var(--font);
+}
+.sb-admin-dash__alert--error {
+  background: color-mix(in srgb, var(--tomato) 10%, transparent);
+  color: var(--bad);
+}
+.sb-admin-dash__alert--warn {
+  background: color-mix(in srgb, var(--butter) 40%, var(--glass-3));
+  color: var(--on-butter);
+}
+
+.sb-admin-dash__hero-wrap {
+  margin-bottom: 14px;
+}
+
+.sb-admin-dash__hero {
+  padding: 24px 26px;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: var(--gap);
+  align-items: center;
+}
+
+.sb-admin-dash__hero-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sb-admin-dash__hero-eyebrow {
+  margin: 0;
+  font: 700 11px/1 var(--font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sb-admin-dash__hero-title {
+  margin: 0;
+  font: 700 clamp(26px, 2.8vw, 34px) / 1.05 var(--font);
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+.sb-admin-dash__hero-sub {
+  margin: 0;
+  color: var(--muted);
+  font: 500 13.5px/1.5 var(--font);
+}
+
+.sb-admin-dash__hero-meta {
+  margin-top: 4px;
+  color: var(--muted);
+  font: 500 12.5px/1.2 var(--font);
+}
+
+.sb-admin-dash__hero-actions {
+  margin-top: 10px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sb-admin-dash__hero-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.sb-admin-dash__hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--glass-2);
+  border: 1px solid var(--line);
+}
+.sb-admin-dash__hero-stat--pine   { background: color-mix(in srgb, var(--pine)   12%, var(--glass-3)); }
+.sb-admin-dash__hero-stat--butter { background: color-mix(in srgb, var(--butter) 36%, var(--glass-3)); }
+.sb-admin-dash__hero-stat--tomato { background: color-mix(in srgb, var(--tomato) 12%, var(--glass-3)); }
+.sb-admin-dash__hero-stat--ink    { background: color-mix(in srgb, var(--ink)    6%,  var(--glass-3)); }
+
+.sb-admin-dash__hero-stat-value {
+  font: 700 clamp(20px, 2vw, 26px) / 1.1 var(--font);
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+.sb-admin-dash__hero-stat-label {
+  font: 700 10.5px/1 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sb-admin-dash__hero-stat-sub {
+  font: 500 12px/1.3 var(--font);
+  color: var(--muted);
+}
+
+/* attention strip (one-line chips, horizontal) */
+.sb-admin-dash__attention {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.sb-admin-dash__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--glass-2);
+  color: var(--text);
+  cursor: pointer;
+  font: 600 12.5px/1 var(--font);
+  transition: background .18s var(--ease), transform .18s var(--ease);
+}
+.sb-admin-dash__chip:hover {
+  background: var(--glass-3);
+  transform: translateY(-1px);
+}
+.sb-admin-dash__chip--butter { background: color-mix(in srgb, var(--butter) 40%, var(--glass-3)); border-color: transparent; }
+.sb-admin-dash__chip--tomato { background: color-mix(in srgb, var(--tomato) 14%, var(--glass-3)); border-color: transparent; color: var(--bad); }
+.sb-admin-dash__chip--pine   { background: color-mix(in srgb, var(--pine)   14%, var(--glass-3)); border-color: transparent; color: var(--pine); }
+.sb-admin-dash__chip--ink    { background: var(--ink); color: var(--on-ink); border-color: transparent; }
+.sb-admin-dash__chip--ink:hover { background: color-mix(in srgb, var(--ink) 92%, white); }
+
+.sb-admin-dash__chip-label {
+  font-weight: 600;
+}
+.sb-admin-dash__chip-value {
+  font: 700 13px/1 var(--font);
+}
+
+/* KPI grid */
+.sb-admin-dash__kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--gap);
+  margin-bottom: 20px;
+}
+
+.sb-admin-dash__kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  background: var(--glass-2);
+  border-radius: var(--r-tile);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease), background .18s var(--ease);
+}
+.sb-admin-dash__kpi:hover {
+  transform: translateY(-2px);
+  background: var(--glass-3);
+  box-shadow: var(--shadow-pop);
+}
+
+.sb-admin-dash__kpi-value {
+  font: 700 clamp(22px, 2.2vw, 28px) / 1.05 var(--font);
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.sb-admin-dash__kpi-label {
+  font: 700 11px/1 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sb-admin-dash__kpi-helper {
+  font: 500 12px/1.4 var(--font);
+  color: var(--muted);
+}
+
+.sb-admin-dash__hint {
+  margin: 40px 0;
+  text-align: center;
+  color: var(--muted);
+  font: 500 13px/1 var(--font);
+}
+
+.sb-admin-dash__legacy-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+@media (max-width: 900px) {
+  .sb-admin-dash__hero {
+    grid-template-columns: 1fr;
+  }
+  .sb-admin-dash__hero-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+}

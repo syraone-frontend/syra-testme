@@ -43,13 +43,29 @@ rewritten page.
   reachable at `/login/legacy` so the admin-setup bootstrap flow and
   dev-user shortcuts keep working until Stage 2 migrates them.
 
-### 🟥 Stage 2 — Auth suite (pending)
+### 🟡 Stage 2 — Auth suite (this PR covers SignUp/Forgot/Reset/ChangePassword)
 
-- `SignUp` — centred glass card, pattern from `LoginSb`.
-- `ForgotPassword` + `ResetPassword` — same.
-- Admin-setup bootstrap (currently on legacy `/login`) folded into its
-  own `/setup` screen using the new primitives.
-- Retire `/login/legacy`.
+- `pages/Auth/authShared.css` — shared `sb-auth*` classes for the four
+  centred-glass auth cards (narrow + wide variants).
+- `pages/Auth/SignUpSb.jsx` — wide card, Brand mark + chips + grid
+  (email + user_id) + password/confirm + helper panel. Reuses
+  `signup` + `signupStatus` + `useCooldown`, no API changes.
+- `pages/Auth/ForgotPasswordSb.jsx` — narrow card, email → send link,
+  cooldown-aware. Reuses `forgotPassword` + `readRetryAfterSeconds`.
+- `pages/Auth/ResetPasswordSb.jsx` — token + new/confirm password,
+  cooldown-aware. Reuses `resetPassword`.
+- `pages/Auth/ChangePasswordSb.jsx` — authed, runs inside the design
+  shell (Dock + TopBar + PageHead with back → /profile). Uses the
+  same centred-card layout for the form body.
+
+Routing: each page is reachable at the canonical path; the legacy
+version stays at `/{path}/legacy` so the admin-setup bootstrap flow
+and dev-user shortcuts (still on `/login/legacy`) keep working.
+`/change-password` joins `isDesignMode` so legacy chrome is hidden.
+
+Still pending:
+- Admin-setup bootstrap folded into its own `/setup` screen.
+- Retire `/login/legacy` (blocked on the admin-setup rewrite).
 
 ### 🟡 Stage 3 — App shell screens (this PR)
 
@@ -76,26 +92,103 @@ rewritten page.
   and hides the legacy `Navbar` + `Sidebar` so HomeSb owns its chrome.
   Each later stage will add its paths to the same check.
 
-### 🟥 Stage 4 — Exam-management screens (pending)
+### 🟡 Stage 4 — Exam-management screens (this PR covers learner /tests)
 
-- `Exams` list → solid tiles grid (DESIGN.md §9.4, each tile is a test
-  with its status colour).
-- `AdminNewTestWizard` → cards + `PillInput` + `Segmented` control
-  (new primitive needed).
+- `pages/Exams/ExamsSb.jsx` — solid-tone tile grid (DESIGN.md §9.4).
+  Each tile rotates through the four palette tones (butter / pine /
+  tomato / ink), keeps a search pill + meta stats, and reuses the
+  existing `listTests` endpoint + `normalizeTest` adapter.
+- `/tests` (LEARNER) now renders `ExamsSb`. Legacy Exams stays
+  reachable at `/tests/legacy`.
+Stage 4b — AdminDashboard (this PR):
+- `design/shell/adminNav.jsx` — shared admin Dock items + TopBar tabs
+  (Dashboard / Tests / Candidates / Sessions / Reports + Settings dock
+  entry). Mirrors `learnerNav.jsx` for the admin role.
+- `pages/Admin/AdminDashboard/AdminDashboardSb.jsx` — hero Card
+  (eyebrow + title + sub + meta + action row) with four tone-coded
+  hero stats (pine / butter / tomato / ink), rounded-pill attention
+  strip (4 chips), and 8-cell KPI grid. Reuses existing
+  `adminApi.dashboard()` + `adminApi.auditLog()` + `EMPTY_DASHBOARD` +
+  formatters so the data layer is unchanged.
+- Reuses legacy `DashboardAnalytics` + `DashboardOperations`
+  sub-components unchanged — charts + audit table keep working on
+  their current styling until Stage 6 restyles them.
+- `/admin` + `/admin/dashboard` → AdminDashboardSb; legacy at
+  `/admin/dashboard/legacy`.
+- `isDesignMode` extended so legacy chrome hides on both paths.
+
+Still pending in later Stage-4 PRs:
+- `AdminExams` list (column toggles, filters, bulk, pagination) →
+  §9.7 Table + Segmented filters.
+- `AdminNewTestWizard` → cards + `PillInput` + `Segmented` control.
 - `AdminManageTestPage`, `QuestionPoolDetail` → tables per §9.7.
 
-### 🟥 Stage 5 — Attempt / proctoring / results (pending)
+### 🟡 Stage 5 — Attempt / proctoring / results (this PR covers list surfaces)
 
-- `ExamInstructions`, `SystemCheckPage`, `VerifyIdentityPage`, `RulesPage`,
-  `Proctoring`, `Attempts`, `AttemptResult`.
+Stage 5a — learner list surfaces (this PR):
+- `design/components/Table.jsx+css` — §9.7 glass pane + hairline rows,
+  sticky header, badge helper classes, mobile stacked layout.
+- `design/components/Segmented.jsx+css` — §9.1 pill status filter with
+  optional count badges per option.
+- `design/shell/learnerNav.jsx` — shared dock-items + top-bar tabs so
+  every learner page uses the same destinations.
+- `pages/Attempts/AttemptsSb.jsx` — Segmented status filter
+  (All / Completed / In progress), PillInput search, Table of attempts
+  with inline score bar + Resume/Open action, pager.
+- `pages/Schedule/ScheduleSb.jsx` — upcoming + past sections, glass
+  cards with countdown chip + Take-test CTA. 1-minute tick refreshes
+  the countdown.
+- `/attempts` → AttemptsSb, `/schedule` → ScheduleSb; legacy versions
+  stay reachable at `/attempts/legacy` + `/schedule/legacy`.
+
+Stage 5b — exam-entry + profile (this PR):
+- `pages/ExamInstructions/ExamInstructionsSb.jsx` — /tests/:testId
+  gateway. Reuses `getTest` + `normalizeTest` + `getJourneyRequirements`
+  so pre-flight logic is unchanged. Summary strip (next step /
+  monitoring / attempt policy), details grid, proctoring notice when
+  applicable, two-column guidance + checklist, primary action routes
+  to system check / identity / rules per requirements.
+- `pages/Profile/ProfileSb.jsx` — identity Card (avatar + edit form)
+  + sibling Password Card. Reuses `updateProfile` + `changePassword`
+  + `useUnsavedChanges`. Legacy at `/profile/legacy`.
+
+Stage 5c — pre-attempt + status screens (this PR):
+- `pages/RulesPage/RulesPageSb.jsx` — bare-mesh centred rules screen.
+  Prereq cards (good tone when satisfied, warn when pending), rule
+  list with tomato bullets, agreement checkbox, start action that
+  reuses `resolveAttempt`, identity gating, and fullscreen handoff
+  from legacy — only markup swaps.
+- `pages/AccessDenied/AccessDeniedSb.jsx` — centred glass card with
+  tomato badge + role-aware home link.
+- `pages/NotFound/NotFoundSb.jsx` — outsize butter 404 chip + glass
+  copy card with home CTA.
+
+Still pending in later Stage-5 PRs:
+- `SystemCheckPage`, `VerifyIdentityPage`, `AttemptResult`.
 - Proctoring overlay stays functional during the migration; its UI
   swaps in last.
 
-### 🟥 Stage 6 — Reports + profile (pending)
+### 🟡 Stage 6 — Reports + charts (this PR starts the chart theme)
 
-- `Profile`, `Schedule`, reports screens → cards + charts (§9.8).
-- Replace existing `recharts` wrappers with DESIGN.md chart styling
-  (ink lines at 2.5px, tomato highlight bar, pine area at 22 % fill).
+- `design/charts/theme.js` — chart primitives / tokens:
+  - `chartColors` → ink/pine/butter/tomato/muted/faint CSS-var refs.
+  - `chartAxisTick` + `chartGridStroke` → muted token tick labels,
+    hairline dashed grid.
+  - `chartTooltipContentStyle` + `chartTooltipLabelStyle` → glass pane
+    tooltip with rounded corners + shadow.
+  - `areaGradient(tone, alpha)` → helper that returns the
+    `<linearGradient>` to drop into recharts `<defs>` (pine fill at
+    ~22% default per §9.8).
+  - `seriesPalette` → ordered colour rotation for Bar / Pie series.
+
+Still pending in later Stage-6 PRs:
+- Rewire `DashboardAnalytics` + `AdminReports` + any other recharts
+  users onto the theme (import constants + `areaGradient`, drop
+  hard-coded hex values).
+- Reports screens (`AdminReports`, `AdminPredefinedReports`,
+  `AdminFavoriteReports`, `AdminCustomReports`) → cards + charts
+  layout per §9.8.
+- Profile / Schedule final polish (basic forms already done in 5a/5b).
 
 ### 🟥 Stage 7 — Cleanup
 

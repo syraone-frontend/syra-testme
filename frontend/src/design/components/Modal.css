@@ -1,0 +1,99 @@
+/* Modal — fixed backdrop + glass card (DESIGN.md §9.6). */
+
+.sb-modal__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: color-mix(in srgb, var(--ink) 54%, transparent);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: var(--gutter);
+  animation: sb-modal-fade .18s var(--ease);
+}
+
+@keyframes sb-modal-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.sb-modal__card {
+  width: 100%;
+  background: var(--glass-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2 * var(--gutter));
+  overflow: hidden;
+  outline: none;
+  animation: sb-modal-lift .25s var(--ease);
+}
+
+@keyframes sb-modal-lift {
+  from { transform: translateY(12px) scale(.98); opacity: 0; }
+  to   { transform: translateY(0)    scale(1);  opacity: 1; }
+}
+
+.sb-modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 22px 14px 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sb-modal__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sb-modal__title {
+  margin: 0;
+  font: 700 clamp(16px, 1.6vw, 18px) / 1.2 var(--font);
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.sb-modal__subtitle {
+  margin: 0;
+  color: var(--muted);
+  font: 500 12.5px/1.4 var(--font);
+}
+
+.sb-modal__close {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--glass-2);
+  color: var(--muted);
+  cursor: pointer;
+  font: 600 13px/1 var(--font);
+  transition: background .15s var(--ease), color .15s var(--ease);
+}
+.sb-modal__close:hover {
+  background: var(--glass-3);
+  color: var(--text);
+}
+
+.sb-modal__body {
+  padding: 18px 22px;
+  overflow: auto;
+}
+
+.sb-modal__foot {
+  padding: 14px 22px 18px 22px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}

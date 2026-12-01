@@ -1,0 +1,178 @@
+/* ExamInstructions — DESIGN.md §7. Summary strip + details + two-col
+ * content + proctoring notice. */
+
+.sb-prep__hint {
+  margin: 40px 0;
+  text-align: center;
+  color: var(--muted);
+  font: 500 13px/1 var(--font);
+}
+
+.sb-prep__error {
+  padding: 22px;
+}
+.sb-prep__error p {
+  margin: 0 0 14px 0;
+  color: var(--bad);
+  font: 500 13.5px/1.5 var(--font);
+}
+.sb-prep__error-actions {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.sb-prep__summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--gap);
+  margin-bottom: 16px;
+}
+
+.sb-prep__summary-card {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sb-prep__summary-label {
+  font: 700 10.5px/1 var(--font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sb-prep__summary-value {
+  font: 700 clamp(20px, 2vw, 24px) / 1.1 var(--font);
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.sb-prep__summary-helper {
+  font: 500 12.5px/1.4 var(--font);
+  color: var(--muted);
+}
+
+.sb-prep__details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.sb-prep__detail {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--glass-2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sb-prep__detail-label {
+  font: 600 11px/1 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sb-prep__detail-value {
+  font: 700 14px/1.2 var(--font);
+  color: var(--text);
+}
+
+.sb-prep__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  background: color-mix(in srgb, var(--butter) 50%, var(--glass-3));
+}
+.sb-prep__notice-badge {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: 700 14px/1 var(--font);
+}
+.sb-prep__notice strong {
+  color: var(--text);
+}
+.sb-prep__notice span {
+  color: var(--text);
+  font: 500 13px/1.5 var(--font);
+}
+
+.sb-prep__columns {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: var(--gap);
+  margin-bottom: 20px;
+}
+
+.sb-prep__guidance,
+.sb-prep__checklist {
+  padding: 22px;
+}
+.sb-prep__guidance h3,
+.sb-prep__checklist h3 {
+  margin: 0 0 8px 0;
+  font: 700 15px/1.2 var(--font);
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+.sb-prep__guidance p {
+  margin: 0 0 12px 0;
+  color: var(--muted);
+  font: 500 13.5px/1.55 var(--font);
+}
+.sb-prep__guidance ul {
+  margin: 0;
+  padding: 0 0 0 18px;
+  color: var(--text);
+  font: 500 13.5px/1.6 var(--font);
+}
+.sb-prep__guidance li {
+  margin: 4px 0;
+}
+.sb-prep__checklist ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-prep__checklist li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font: 500 13.5px/1.3 var(--font);
+}
+.sb-prep__check {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--pine);
+  color: var(--on-pine);
+  font: 700 11px/1 var(--font);
+}
+
+.sb-prep__footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 0 4px 0;
+}
+
+@media (max-width: 900px) {
+  .sb-prep__summary {
+    grid-template-columns: 1fr;
+  }
+  .sb-prep__columns {
+    grid-template-columns: 1fr;
+  }
+}

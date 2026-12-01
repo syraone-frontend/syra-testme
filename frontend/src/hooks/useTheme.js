@@ -30,7 +30,7 @@ export function useTheme() {
   });
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, mode); } catch {}
+    try { localStorage.setItem(STORAGE_KEY, mode); } catch { /* localStorage unavailable (private mode / quota) — no-op. */ }
     apply(mode);
   }, [mode]);
 

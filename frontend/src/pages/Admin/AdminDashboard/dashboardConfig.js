@@ -9,8 +9,26 @@ export const ICONS = {
   alert: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
 }
 
-export const PIE_COLORS = ['#0891b2', '#6366f1', '#22c55e', '#f59e0b', '#ec4899', '#ef4444']
-export const MIX_ROW_COLORS = ['#0891b2', '#22c55e', '#6366f1', '#f59e0b']
+// Stage 6 — swap the hardcoded chart palette for the design-system
+// tokens so charts follow the live theme (and dark-mode flip) and
+// match the ink/butter/pine/tomato brand. The ordered rotation mirrors
+// seriesPalette in src/design/charts/theme.js — hierarchy matters:
+// ink is the primary slice, butter/pine for the two large contrasting
+// categories, tomato last for the "risk" / "bad" slice.
+export const PIE_COLORS = [
+  'var(--ink)',
+  'var(--butter)',
+  'var(--pine)',
+  'var(--tomato)',
+  'var(--muted)',
+  'var(--faint)',
+]
+export const MIX_ROW_COLORS = [
+  'var(--ink)',
+  'var(--butter)',
+  'var(--pine)',
+  'var(--tomato)',
+]
 
 export const EMPTY_DASHBOARD = {
   total_exams: 0,
