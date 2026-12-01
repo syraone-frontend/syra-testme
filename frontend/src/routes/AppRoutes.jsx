@@ -112,7 +112,9 @@ const LegacyAdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplate
 // Stage 4b cont — AdminCertificatesSb: per-test editor Cards.
 const AdminCertificates = lazyPage(() => import('../pages/Admin/AdminCertificates/AdminCertificatesSb'), { labelKey: 'loading_certificates' })
 const LegacyAdminCertificates = lazyPage(() => import('../pages/Admin/AdminCertificates/AdminCertificates'), { labelKey: 'loading_certificates' })
-const AdminReports = lazyPage(() => import('../pages/Admin/AdminReports/AdminReports'), { labelKey: 'loading_reports' })
+// Stage 4b cont — AdminReportsSb: scheduled-reports list + Modal.
+const AdminReports = lazyPage(() => import('../pages/Admin/AdminReports/AdminReportsSb'), { labelKey: 'loading_reports' })
+const LegacyAdminReports = lazyPage(() => import('../pages/Admin/AdminReports/AdminReports'), { labelKey: 'loading_reports' })
 const AdminCourses = lazyPage(() => import('../pages/Admin/AdminCourses/AdminCourses'), { labelKey: 'loading_courses' })
 const AdminUserGroups = lazyPage(() => import('../pages/Admin/AdminUserGroups/AdminUserGroups'), { labelKey: 'loading_groups' })
 // Stage 4b cont — AdminSettingsSb: links + signup Segmented + raw table.
@@ -278,7 +280,8 @@ function Shell({ children }) {
     location.pathname === '/admin/predefined-reports' ||
     location.pathname === '/admin/integrations' ||
     location.pathname === '/admin/favorite-reports' ||
-    location.pathname === '/admin/report-builder'
+    location.pathname === '/admin/report-builder' ||
+    location.pathname === '/admin/reports'
   const isExamMode = isAttemptTakeMode || isLegacyExamMode || isTestJourneyMode || isVideoReviewMode || isDesignMode
   useEffect(() => {
     async function loadSettings() {
@@ -564,6 +567,7 @@ const routes = [
       { path: '/admin/certificates', element: withAccess(<AdminCertificates />, ADMIN_ROLES, 'Edit Tests') },
       { path: '/admin/certificates/legacy', element: withAccess(<LegacyAdminCertificates />, ADMIN_ROLES, 'Edit Tests') },
       { path: '/admin/reports', element: withAccess(<AdminReports />, ADMIN_ROLES, 'Generate Reports') },
+      { path: '/admin/reports/legacy', element: withAccess(<LegacyAdminReports />, ADMIN_ROLES, 'Generate Reports') },
       { path: '/admin/courses', element: withAccess(<AdminCourses />, ADMIN_OR_INSTRUCTOR_ROLES, 'Edit Tests') },
       { path: '/admin/user-groups', element: withAccess(<AdminUserGroups />, ADMIN_ROLES, 'Manage Users') },
       { path: '/admin/settings', element: withAccess(<AdminSettings />, ADMIN_ROLES, 'System Settings') },
