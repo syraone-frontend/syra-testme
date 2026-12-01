@@ -1,0 +1,14 @@
+/* LegacyShell — the embedded legacy body sits inside this wrapper so
+ * the old container styles don't collide with the new dock + topbar. */
+
+.sb-legacy-wrap {
+  padding-top: 4px;
+}
+
+/* Legacy pages typically wrap themselves in a .page or styles.page with
+ * their own background / radius / shadow. Those keep working, but nudge
+ * their outermost card to blend with the new mesh (transparent-ish). */
+.sb-legacy-wrap > div[class*="page"],
+.sb-legacy-wrap > section[class*="page"] {
+  background: transparent !important;
+}

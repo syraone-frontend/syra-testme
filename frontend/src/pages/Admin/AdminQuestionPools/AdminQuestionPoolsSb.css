@@ -1,0 +1,12 @@
+/* AdminQuestionPools — list + modal. */
+.sb-qpools__toolbar { margin-bottom: 16px; max-width: 420px; }
+.sb-qpools__alert { margin-bottom: 14px; padding: 12px 16px; border-radius: 18px; font: 500 13px/1.3 var(--font); }
+.sb-qpools__alert--error { background: color-mix(in srgb, var(--tomato) 10%, transparent); color: var(--bad); }
+.sb-qpools__alert--ok    { background: color-mix(in srgb, var(--pine) 12%, transparent); color: var(--pine); }
+.sb-qpools__hint { margin: 30px 0; text-align: center; color: var(--muted); font: 500 13px/1 var(--font); }
+.sb-qpools__empty { margin: 30px 0; padding: 36px; text-align: center; background: var(--glass-2); border: 1px solid var(--line); border-radius: var(--r-card); }
+.sb-qpools__empty h3 { margin: 0; font: 700 18px/1.2 var(--font); color: var(--text); }
+.sb-qpools__name { background: none; border: 0; padding: 0; color: var(--text); font: 600 13.5px/1.2 var(--font); cursor: pointer; text-align: left; }
+.sb-qpools__name:hover { text-decoration: underline; }
+.sb-qpools__row-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
+.sb-qpools__form { display: flex; flex-direction: column; gap: 12px; }

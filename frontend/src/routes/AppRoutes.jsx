@@ -64,8 +64,8 @@ const ChangePassword = lazyPage(() => import('../pages/Auth/ChangePasswordSb'), 
 const LegacyChangePassword = lazyPage(() => import('../pages/Auth/ChangePassword'), { labelKey: 'loading_password_settings' })
 const SignUp = lazyPage(() => import('../pages/Auth/SignUpSb'), { fullPage: true, labelKey: 'loading_signup' })
 const LegacySignUp = lazyPage(() => import('../pages/Auth/SignUp'), { fullPage: true, labelKey: 'loading_signup' })
-const SystemCheckPage = lazyPage(() => import('../pages/SystemCheckPage/SystemCheckPage'), { labelKey: 'loading_system_check' })
-const VerifyIdentityPage = lazyPage(() => import('../pages/VerifyIdentityPage/VerifyIdentityPage'), { labelKey: 'loading_identity_check' })
+const SystemCheckPage = lazyPage(() => import('../pages/SystemCheckPage/SystemCheckPageSb'), { labelKey: 'loading_system_check' })
+const VerifyIdentityPage = lazyPage(() => import('../pages/VerifyIdentityPage/VerifyIdentityPageSb'), { labelKey: 'loading_identity_check' })
 const RulesPage = lazyPage(() => import('../pages/RulesPage/RulesPageSb'), { labelKey: 'loading_rules' })
 const Proctoring = lazyPage(() => import('../pages/Proctoring/Proctoring'), { labelKey: 'loading_test_session' })
 // Stage 5a of the DESIGN.md rewrite: Attempts + Schedule use the new
@@ -73,7 +73,7 @@ const Proctoring = lazyPage(() => import('../pages/Proctoring/Proctoring'), { la
 // at /attempts/legacy + /schedule/legacy.
 const Attempts = lazyPage(() => import('../pages/Attempts/AttemptsSb'), { labelKey: 'loading_attempts' })
 const LegacyAttempts = lazyPage(() => import('../pages/Attempts/Attempts'), { labelKey: 'loading_attempts' })
-const AttemptResult = lazyPage(() => import('../pages/AttemptResult/AttemptResult'), { labelKey: 'loading_results' })
+const AttemptResult = lazyPage(() => import('../pages/AttemptResult/AttemptResultSb'), { labelKey: 'loading_results' })
 const Schedule = lazyPage(() => import('../pages/Schedule/ScheduleSb'), { labelKey: 'loading_schedule' })
 const LegacySchedule = lazyPage(() => import('../pages/Schedule/Schedule'), { labelKey: 'loading_schedule' })
 const Profile = lazyPage(() => import('../pages/Profile/ProfileSb'), { labelKey: 'loading_profile' })
@@ -90,7 +90,7 @@ const LegacyAdminDashboard = lazyPage(() => import('../pages/Admin/AdminDashboar
 // per-type filter deferred to a follow-up PR (needs a Popover primitive).
 const AdminExams = lazyPage(() => import('../pages/Admin/AdminExams/AdminExamsSb'), { labelKey: 'loading_tests' })
 const LegacyAdminExams = lazyPage(() => import('../pages/Admin/AdminExams/AdminExams'), { labelKey: 'loading_tests' })
-const AdminNewTestWizard = lazyPage(() => import('../pages/Admin/AdminNewTestWizard/AdminNewTestWizard'), { labelKey: 'loading_test_editor' })
+const AdminNewTestWizard = lazyPage(() => import('../pages/Admin/AdminNewTestWizard/AdminNewTestWizardSb'), { labelKey: 'loading_test_editor' })
 // Stage 4b cont — AdminCategoriesSb: Table + Segmented filter + Modal
 // create/edit. Legacy at /admin/categories/legacy.
 const AdminCategories = lazyPage(() => import('../pages/Admin/AdminCategories/AdminCategoriesSb'), { labelKey: 'loading_categories' })
@@ -99,14 +99,14 @@ const LegacyAdminCategories = lazyPage(() => import('../pages/Admin/AdminCategor
 // (full validation: non-overlapping, 0-100, unique labels).
 const AdminGradingScales = lazyPage(() => import('../pages/Admin/AdminGradingScales/AdminGradingScalesSb'), { labelKey: 'loading_grading_scales' })
 const LegacyAdminGradingScales = lazyPage(() => import('../pages/Admin/AdminGradingScales/AdminGradingScales'), { labelKey: 'loading_grading_scales' })
-const AdminQuestionPools = lazyPage(() => import('../pages/Admin/AdminQuestionPools/AdminQuestionPools'), { labelKey: 'loading_question_pools' })
-const AdminTestingSessions = lazyPage(() => import('../pages/Admin/AdminTestingSessions/AdminTestingSessions'), { labelKey: 'loading_sessions' })
-const AdminCandidates = lazyPage(() => import('../pages/Admin/AdminCandidates/AdminCandidates'), { labelKey: 'loading_candidates' })
-const AdminAttemptAnalysis = lazyPage(() => import('../pages/Admin/AdminAttemptAnalysis/AdminAttemptAnalysis'), { labelKey: 'loading_attempt_analysis' })
+const AdminQuestionPools = lazyPage(() => import('../pages/Admin/AdminQuestionPools/AdminQuestionPoolsSb'), { labelKey: 'loading_question_pools' })
+const AdminTestingSessions = lazyPage(() => import('../pages/Admin/AdminTestingSessions/AdminTestingSessionsSb'), { labelKey: 'loading_sessions' })
+const AdminCandidates = lazyPage(() => import('../pages/Admin/AdminCandidates/AdminCandidatesSb'), { labelKey: 'loading_candidates' })
+const AdminAttemptAnalysis = lazyPage(() => import('../pages/Admin/AdminAttemptAnalysis/AdminAttemptAnalysisSb'), { labelKey: 'loading_attempt_analysis' })
 // Stage 4b cont — AdminRolesPermissionsSb: feature × role matrix.
 const AdminRolesPermissions = lazyPage(() => import('../pages/Admin/AdminRolesPermissions/AdminRolesPermissionsSb'), { labelKey: 'loading_role_permissions' })
 const LegacyAdminRolesPermissions = lazyPage(() => import('../pages/Admin/AdminRolesPermissions/AdminRolesPermissions'), { labelKey: 'loading_role_permissions' })
-const AdminUsers = lazyPage(() => import('../pages/Admin/AdminUsers/AdminUsers'), { labelKey: 'loading_users' })
+const AdminUsers = lazyPage(() => import('../pages/Admin/AdminUsers/AdminUsersSb'), { labelKey: 'loading_users' })
 // Stage 4b cont — AdminTemplatesSb: list + Modal with JSON editor,
 // ownership filter. Legacy at /admin/templates/legacy.
 const AdminTemplates = lazyPage(() => import('../pages/Admin/AdminTemplates/AdminTemplatesSb'), { labelKey: 'loading_templates' })
@@ -117,15 +117,15 @@ const LegacyAdminCertificates = lazyPage(() => import('../pages/Admin/AdminCerti
 // Stage 4b cont — AdminReportsSb: scheduled-reports list + Modal.
 const AdminReports = lazyPage(() => import('../pages/Admin/AdminReports/AdminReportsSb'), { labelKey: 'loading_reports' })
 const LegacyAdminReports = lazyPage(() => import('../pages/Admin/AdminReports/AdminReports'), { labelKey: 'loading_reports' })
-const AdminCourses = lazyPage(() => import('../pages/Admin/AdminCourses/AdminCourses'), { labelKey: 'loading_courses' })
-const AdminUserGroups = lazyPage(() => import('../pages/Admin/AdminUserGroups/AdminUserGroups'), { labelKey: 'loading_groups' })
+const AdminCourses = lazyPage(() => import('../pages/Admin/AdminCourses/AdminCoursesSb'), { labelKey: 'loading_courses' })
+const AdminUserGroups = lazyPage(() => import('../pages/Admin/AdminUserGroups/AdminUserGroupsSb'), { labelKey: 'loading_groups' })
 // Stage 4b cont — AdminSettingsSb: links + signup Segmented + raw table.
 const AdminSettings = lazyPage(() => import('../pages/Admin/AdminSettings/AdminSettingsSb'), { labelKey: 'loading_settings' })
 const LegacyAdminSettings = lazyPage(() => import('../pages/Admin/AdminSettings/AdminSettings'), { labelKey: 'loading_settings' })
-const AdminSurveys = lazyPage(() => import('../pages/Admin/AdminSurveys/AdminSurveys'), { labelKey: 'loading_surveys' })
-const AdminAttemptVideos = lazyPage(() => import('../pages/Admin/AdminAttemptVideos/AdminAttemptVideos'), { labelKey: 'loading_recordings' })
-const AdminManageTestPage = lazyPage(() => import('../pages/Admin/AdminManageTestPage/AdminManageTestPage'), { labelKey: 'loading_manage_test' })
-const QuestionPoolDetail = lazyPage(() => import('../pages/Admin/QuestionPoolDetail/QuestionPoolDetail'), { labelKey: 'loading_pool_details' })
+const AdminSurveys = lazyPage(() => import('../pages/Admin/AdminSurveys/AdminSurveysSb'), { labelKey: 'loading_surveys' })
+const AdminAttemptVideos = lazyPage(() => import('../pages/Admin/AdminAttemptVideos/AdminAttemptVideosSb'), { labelKey: 'loading_recordings' })
+const AdminManageTestPage = lazyPage(() => import('../pages/Admin/AdminManageTestPage/AdminManageTestPageSb'), { labelKey: 'loading_manage_test' })
+const QuestionPoolDetail = lazyPage(() => import('../pages/Admin/QuestionPoolDetail/QuestionPoolDetailSb'), { labelKey: 'loading_pool_details' })
 // Stage 4b cont — learner-facing surfaces on new shell.
 const TrainingCourses = lazyPage(() => import('../pages/TrainingCourses/TrainingCoursesSb'), { labelKey: 'loading_training' })
 const LegacyTrainingCourses = lazyPage(() => import('../pages/TrainingCourses/TrainingCourses'), { labelKey: 'loading_training' })
